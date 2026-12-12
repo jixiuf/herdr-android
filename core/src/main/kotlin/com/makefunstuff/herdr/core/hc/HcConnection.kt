@@ -256,8 +256,8 @@ class HcConnection private constructor(
             val out = ByteArrayOutputStream()
             while (true) {
                 val b = input.read()
-                if (b < 0) return if (out.size() == 0) null else out.toString(Charsets.UTF_8)
-                if (b == '\n'.code) return out.toString(Charsets.UTF_8)
+                if (b < 0) return if (out.size() == 0) null else out.toString(Charsets.UTF_8.name())
+                if (b == '\n'.code) return out.toString(Charsets.UTF_8.name())
                 out.write(b)
                 if (out.size() > HcFrames.MAX_PAYLOAD) throw IOException("herdr-core's hello is too long")
             }

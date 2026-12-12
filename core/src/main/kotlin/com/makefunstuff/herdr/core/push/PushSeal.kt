@@ -60,7 +60,7 @@ object PushSeal {
                 out.write(buf, 0, n)
                 if (out.size() > MAX_PLAIN) return null
             }
-            out.toString(Charsets.UTF_8)
+            out.toString(Charsets.UTF_8.name())
         } catch (_: Exception) {
             null
         } finally {
