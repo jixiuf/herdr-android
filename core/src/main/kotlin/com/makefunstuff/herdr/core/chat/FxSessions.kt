@@ -38,6 +38,48 @@ object FxSessions {
     /** The sessions fx has open now, in [cwd]'s workspace (`fx` reads the workspace from its folder). */
     fun liveCommand(cwd: String?): String = login(inFolder(cwd, "fx sessions --live --json"))
 
+    /** The end of a session's own log, where the turn in progress streams (`assistant_running`, `tool_running`). */
+    fun liveTailCommand(id: String): String =
+        login("tail -n 400 \"\$HOME/.fx/sessions/v2/" + id.filter { it.isLetterOrDigit() || it == '_' || it == '-' } + "/log.jsonl\" 2>/dev/null")
+
+    /** What the turn in progress is saying or running now, as its log's newest lines tell it. */
+    data class Running(val turn: Int, val text: String?, val tool: String, val arguments: String?)
+
+    /** The newest stream item of a session's log: its running answer, or the tool it is running. Null when idle. */
+    fun parseRunning(log: String): Running? {
+        val lines = log.lineSequence().mapNotNull { line ->
+            runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull()
+        }.filter { it.str("kind") == "item" }
+        val last = lines.lastOrNull() ?: return null
+        val turn = (last["turn"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return null
+        val data = last["data"] as? JsonObject
+        return when (last.str("type")) {
+            "assistant_running" -> data?.str("text")?.takeIf { it.isNotBlank() }?.let { Running(turn, it, "", null) }
+            "tool_running" -> {
+                val name = data?.str("tool_name")?.takeIf { it.isNotEmpty() } ?: return null
+                Running(turn, null, name, data.str("arguments_json"))
+            }
+            else -> null
+        }
+    }
+
+    /** The running turn as chat items, after the finished ones: what it is saying, then the tool it runs. */
+    fun runningItems(running: Running?): List<ChatItem> = buildList {
+        if (running == null) return@buildList
+        running.text?.let { add(ChatItem.Agent("fx-live-text", it)) }
+        if (running.tool.isNotEmpty()) {
+            add(
+                ChatItem.Tool(
+                    id = "fx-live-tool",
+                    name = running.tool,
+                    summary = argumentsSummary(running.arguments) ?: running.tool,
+                    input = running.arguments,
+                    state = ToolState.Running,
+                ),
+            )
+        }
+    }
+
     /** The last [tail] finished turns of session [id]. The turn in progress isn't saved yet, so it isn't here. */
     fun detailCommand(cwd: String?, id: String, tail: Int = 200): String =
         login(inFolder(cwd, "fx session " + quote(id) + " --json --tail " + tail.coerceIn(1, 1000)))
@@ -146,15 +188,18 @@ object FxSessions {
     }
 
     /** The one line worth showing for a call: its command, path or query when its arguments name one. */
-    private fun summary(call: Call): String {
-        val args = call.arguments?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+    private fun summary(call: Call): String = argumentsSummary(call.arguments) ?: call.name
+
+    private fun argumentsSummary(arguments: String?): String? {
+        val call = Call(null, "", arguments)
+        val args = arguments?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
         val named = if (args == null) {
             null
         } else {
             listOf("command", "path", "query", "url", "pattern", "cmd")
                 .firstNotNullOfOrNull { key -> (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content }
         }
-        return named?.trim()?.lineSequence()?.firstOrNull()?.take(160)?.ifEmpty { null } ?: call.name
+        return named?.trim()?.lineSequence()?.firstOrNull()?.take(160)?.ifEmpty { null }
     }
 
     /** The JSON object the command printed, whole or behind a login shell's greeting. */

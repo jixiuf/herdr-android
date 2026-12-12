@@ -81,6 +81,34 @@ class FxSessionsTest {
     }
 
     @Test
+    fun readsTheTurnInProgressFromTheLog() {
+        val log = """
+            {"kind":"item","turn":1,"type":"assistant_running","data":{"text":"Looking at it.","provider_replay":null}}
+            {"kind":"item","turn":1,"type":"assistant","data":{"text":"Looking at it."}}
+            {"kind":"item","turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"git status\"}"}}
+            {"kind":"turn_started","turn":2}
+        """.trimIndent()
+        val running = FxSessions.parseRunning(log)
+        assertEquals("shell", running?.tool)
+        assertTrue(running?.arguments!!.contains("git status"))
+        val items = FxSessions.runningItems(running)
+        assertEquals(listOf("Tool"), items.map { it::class.simpleName })
+        val tool = items[0] as ChatItem.Tool
+        assertEquals("git status", tool.summary)
+        assertEquals(com.makefunstuff.herdr.core.chat.ToolState.Running, tool.state)
+    }
+
+    @Test
+    fun theEndOfATurnIsNotRunning() {
+        val log = """
+            {"kind":"item","turn":1,"type":"assistant_running","data":{"text":"Done."}}
+            {"kind":"item","turn":1,"type":"assistant","data":{"text":"Done."}}
+        """.trimIndent()
+        assertNull(FxSessions.parseRunning(log))
+        assertTrue(FxSessions.runningItems(null).isEmpty())
+    }
+
+    @Test
     fun ignoresWhatIsNotFxsAnswer() {
         assertTrue(FxSessions.parseLive("fx: command not found").isEmpty())
         assertTrue(FxSessions.parseDetail("").isEmpty())

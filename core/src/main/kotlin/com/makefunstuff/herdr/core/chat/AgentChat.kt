@@ -151,7 +151,14 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                     continue
                 }
                 val turns = FxSessions.parseDetail(connection.run(FxSessions.detailCommand(cwd, id), timeoutSeconds = 20).stdout)
-                val items = FxSessions.items(turns)
+                // The turn in progress isn't in the CLI's view yet: its own log's newest line says what it
+                // is saying or running, which is what the screen would show anyway.
+                val running = if (openSub == null && session?.state == "working") {
+                    runCatching { FxSessions.parseRunning(connection.run(FxSessions.liveTailCommand(id), timeoutSeconds = 15).stdout) }.getOrNull()
+                } else {
+                    null
+                }
+                val items = FxSessions.items(turns) + FxSessions.runningItems(running)
                 _state.update { s ->
                     s.copy(
                         source = Source.Transcript,
