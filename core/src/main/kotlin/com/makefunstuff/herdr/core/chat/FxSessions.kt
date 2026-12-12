@@ -1,0 +1,131 @@
+package com.makefunstuff.herdr.core.chat
+
+import com.makefunstuff.herdr.core.ssh.HerdrCommands.login
+import com.makefunstuff.herdr.core.ssh.HerdrCommands.quote
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * fx's sessions, read through fx's own CLI rather than its session log: `fx sessions --live --json`
+ * says which session a pid runs and `fx session <id> --json` gives its turns. Both take no lock, so
+ * they work while fx has the session open, and the session log's own format stays fx's business.
+ */
+object FxSessions {
+    private val Json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** A session an fx process has open: the pid it runs as, its state, and the model saved with it. */
+    data class Live(val id: String, val pid: Long, val title: String, val state: String, val model: String?)
+
+    /** One turn as fx shows it: what was asked, the tools it called, what it answered. */
+    data class Turn(val user: String, val images: Int, val assistant: String?, val tools: List<Call>, val interrupted: Boolean)
+
+    /** One tool a turn called. [arguments] is fx's `arguments_json`, as it was given. */
+    data class Call(val id: String?, val name: String, val arguments: String?)
+
+    /** The sessions fx has open now, in [cwd]'s workspace (`fx` reads the workspace from its folder). */
+    fun liveCommand(cwd: String?): String = login(inFolder(cwd, "fx sessions --live --json"))
+
+    /** The last [tail] finished turns of session [id]. The turn in progress isn't saved yet, so it isn't here. */
+    fun detailCommand(cwd: String?, id: String, tail: Int = 200): String =
+        login(inFolder(cwd, "fx session " + quote(id) + " --json --tail " + tail.coerceIn(1, 1000)))
+
+    /** `fx` lives where the person's login shell looks (`~/.local/bin`), not where sshd's `PATH` does. */
+    private fun inFolder(cwd: String?, command: String): String =
+        if (cwd.isNullOrBlank()) command else "cd " + quote(cwd) + " && " + command
+
+    /** What `fx sessions --live --json` printed; empty when it printed something else (no fx there, an older fx). */
+    fun parseLive(out: String): List<Live> = runCatching {
+        val obj = firstObject(out) ?: return emptyList()
+        val sessions = obj["sessions"] as? JsonArray ?: return emptyList()
+        sessions.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+            val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            Live(
+                id = id,
+                pid = (o["pid"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+                title = o.str("title").orEmpty(),
+                state = o.str("state").orEmpty(),
+                model = o.str("saved_model")?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    /** What `fx session <id> --json` printed, one entry per finished turn; empty when it printed something else. */
+    fun parseDetail(out: String): List<Turn> = runCatching {
+        val obj = firstObject(out) ?: return emptyList()
+        val history = obj["history"] as? JsonArray ?: return emptyList()
+        history.mapNotNull { it as? JsonObject }.map { e ->
+            val user = e["user"] as? JsonObject
+            Turn(
+                user = user?.str("text").orEmpty(),
+                images = (user?.get("images") as? JsonArray)?.size ?: 0,
+                assistant = e.str("assistant")?.takeIf { it.isNotBlank() },
+                tools = calls(e),
+                interrupted = e.str("kind") == "interrupted",
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    /** fx's turns as the chat shows them: what was asked, the tools it called, then what it answered. */
+    fun items(turns: List<Turn>): List<ChatItem> = buildList {
+        turns.forEachIndexed { i, turn ->
+            if (turn.user.isNotEmpty() || turn.images > 0) add(ChatItem.User("fx-$i-user", turn.user, turn.images))
+            turn.tools.forEachIndexed { j, call ->
+                add(
+                    ChatItem.Tool(
+                        id = "fx-$i-tool-$j",
+                        name = call.name,
+                        summary = summary(call),
+                        input = call.arguments,
+                        state = ToolState.Done,
+                    ),
+                )
+            }
+            if (turn.interrupted) add(ChatItem.Notice("fx-$i-stop", "interrupted"))
+            turn.assistant?.let { add(ChatItem.Agent("fx-$i-agent", it)) }
+        }
+    }
+
+    /** The tools a turn called: `execution.tool_steps[].tool_calls[]`, and the one `tool_call` a turn may carry. */
+    private fun calls(entry: JsonObject): List<Call> {
+        val out = LinkedHashMap<String, Call>()
+        fun put(o: JsonObject) {
+            val name = o.str("name")?.takeIf { it.isNotEmpty() } ?: return
+            val id = o.str("id")
+            out[id ?: "${out.size}:$name"] = Call(id, name, o.str("arguments_json"))
+        }
+        val steps = ((entry["execution"] as? JsonObject)?.get("tool_steps") as? JsonArray).orEmpty()
+        for (step in steps) {
+            val calls = ((step as? JsonObject)?.get("tool_calls") as? JsonArray).orEmpty()
+            for (c in calls) (c as? JsonObject)?.let(::put)
+        }
+        (entry["tool_call"] as? JsonObject)?.let(::put)
+        return out.values.toList()
+    }
+
+    /** The one line worth showing for a call: its command, path or query when its arguments name one. */
+    private fun summary(call: Call): String {
+        val args = call.arguments?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        val named = if (args == null) {
+            null
+        } else {
+            listOf("command", "path", "query", "url", "pattern", "cmd")
+                .firstNotNullOfOrNull { key -> (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content }
+        }
+        return named?.trim()?.lineSequence()?.firstOrNull()?.take(160)?.ifEmpty { null } ?: call.name
+    }
+
+    /** The JSON object the command printed, whole or behind a login shell's greeting. */
+    private fun firstObject(out: String): JsonObject? {
+        val text = out.trim()
+        if (text.isEmpty()) return null
+        runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()?.let { return it }
+        val line = text.lineSequence().firstOrNull { it.startsWith("{") } ?: return null
+        return runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull()
+    }
+
+    private fun JsonObject.str(key: String): String? =
+        (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+}

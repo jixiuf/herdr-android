@@ -113,11 +113,11 @@ object HcMapping {
     private const val HERDREL_NAME = "herdrel.name"
 
     /** The agents whose transcript is found from their process (Shepherdr 3.1's chat finds the same two). */
-    private val BY_PID = setOf("claude", "codex")
+    private val BY_PID = setOf("claude", "codex", "fx")
 
     /** Agents people start in a terminal, by program name: shown before they report a status. */
     private val KNOWN = setOf(
-        "claude", "codex", "pi", "omp", "opencode", "gemini", "amp", "droid", "copilot", "cursor-agent", "goose", "grok", "aider", "crush", "qwen",
+        "claude", "codex", "pi", "omp", "opencode", "gemini", "amp", "droid", "copilot", "cursor-agent", "goose", "grok", "aider", "crush", "qwen", "fx",
     )
 
     /**

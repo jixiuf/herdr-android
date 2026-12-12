@@ -55,8 +55,15 @@ object StartWork {
      */
     val STARTABLE = listOf(
         "pi", "claude", "codex", "gemini", "cursor", "devin", "agy", "cline", "omp", "mastracode", "opencode", "copilot",
-        "kimi", "kiro", "droid", "amp", "grok", "hermes", "kilo", "qodercli", "qwen", "letta", "maki", "muse",
+        "kimi", "kiro", "droid", "amp", "grok", "hermes", "kilo", "qodercli", "qwen", "letta", "maki", "muse", "fx",
     ).associateWith { if (it == "cursor") "cursor-agent" else it }
+
+    /**
+     * Kinds only a herdr-core machine can start: there hc runs the program itself, while classic
+     * herdr's `agent.start` takes only the kinds it has an integration for. They are not offered
+     * where classic herdr answers, so a kind that would fail there is never shown.
+     */
+    private val CORE_ONLY = setOf("fx")
 
     private const val KIND_MARK = "@@herdr-kind "
 
@@ -77,14 +84,15 @@ object StartWork {
         stdout.lines().filter { it.startsWith(KIND_MARK) }.map { it.removePrefix(KIND_MARK).trim() }.filter { it in STARTABLE }
 
     /** The order the agents are offered in: the usual ones first, then the rest as herdr lists them. */
-    private val FIRST = listOf("claude", "codex", "pi", "omp", "opencode", "gemini", "copilot", "droid", "amp", "cursor")
+    private val FIRST = listOf("fx", "claude", "codex", "pi", "omp", "opencode", "gemini", "copilot", "droid", "amp", "cursor")
 
     /**
      * The agents installed on a machine, as `agent.start` names them, from herdr's integrations: the
      * ones whose program is there. herdr's target and the kind differ for two of them.
      */
-    fun installed(integrations: List<IntegrationInfo>, probed: List<String> = emptyList()): List<String> =
+    fun installed(integrations: List<IntegrationInfo>, probed: List<String> = emptyList(), coreOnly: Boolean = true): List<String> =
         (integrations.filter { it.available }.map { kindOf(it.target) } + probed).distinct()
+            .filter { coreOnly || it !in CORE_ONLY }
             .sortedBy { FIRST.indexOf(it).let { i -> if (i < 0) FIRST.size else i } }
 
     /**
@@ -100,7 +108,9 @@ object StartWork {
             integrations.await() to probed.await()
         }
         if (integrations == null && probed == null) return KINDS
-        return installed(integrations.orEmpty(), probed.orEmpty()).ifEmpty { KINDS }
+        // A machine with classic herdr starts agents through it, and it has no fx: not offered there.
+        val coreOnly = session.state.value.classicMissing != null
+        return installed(integrations.orEmpty(), probed.orEmpty(), coreOnly).ifEmpty { KINDS }
     }
 
     private fun kindOf(target: String): String = when (target) {
