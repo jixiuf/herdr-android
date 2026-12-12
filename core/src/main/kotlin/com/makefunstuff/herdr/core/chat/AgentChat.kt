@@ -52,6 +52,10 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
          * as it streams but write it to the transcript only with the call or words it led to ([Thinking.onScreen]).
          */
         val thinking: String? = null,
+        /** The helpers fx says the session has, and theirs (fx nests them); empty for other agents. */
+        val subagents: List<FxSessions.Sub> = emptyList(),
+        /** The fx session or helper whose turns are shown (`<id>/<name>`), null for the session itself. */
+        val fxOpen: String? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -119,18 +123,27 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
      * runs, then `fx session <id> --json` is asked again as the turns grow. Both take no lock, so
      * reading never disturbs the agent, and the session log's format stays fx's business.
      */
+    /** The helper whose chat the person opened (`<id>/<name>`), null for the session itself. */
+    @Volatile private var openSub: String? = null
+
+    /** Shows a helper's own chat, or the session's when [address] is null. */
+    fun openSubagent(address: String?) {
+        openSub = address
+        _state.update { it.copy(fxOpen = address) }
+    }
+
     private suspend fun followFx(cwd: String?) {
-        var session: String? = null
+        var root: String? = null
         var failures = 0
         while (true) {
             try {
                 val connection = host.awaitConnection(timeoutMs = 60_000)
-                if (session == null) {
-                    val pid = agent()?.agentSession?.value?.toLongOrNull()
-                    val live = FxSessions.parseLive(connection.run(FxSessions.liveCommand(cwd), timeoutSeconds = 15).stdout)
-                    session = live.firstOrNull { pid != null && it.pid == pid }?.id
-                }
-                val id = session
+                // `--live` says which session the pane runs and what helpers it started; cheap each pass.
+                val pid = agent()?.agentSession?.value?.toLongOrNull()
+                val live = FxSessions.parseLive(connection.run(FxSessions.liveCommand(cwd), timeoutSeconds = 15).stdout)
+                if (root == null && pid != null) root = live.firstOrNull { it.pid == pid }?.id
+                val session = live.firstOrNull { it.id == root }
+                val id = openSub ?: root
                 if (id == null) {
                     // Nothing open yet: fx may still be starting, or this isn't its session's folder.
                     _state.update { it.copy(source = Source.Screen) }
@@ -139,7 +152,16 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                 }
                 val turns = FxSessions.parseDetail(connection.run(FxSessions.detailCommand(cwd, id), timeoutSeconds = 20).stdout)
                 val items = FxSessions.items(turns)
-                _state.update { s -> s.copy(source = Source.Transcript, items = items, pending = unseen(s.pending, items)) }
+                _state.update { s ->
+                    s.copy(
+                        source = Source.Transcript,
+                        items = items,
+                        pending = unseen(s.pending, items),
+                        use = session?.model?.let { ModelUse(model = it) } ?: s.use,
+                        subagents = session?.agents.orEmpty(),
+                        fxOpen = openSub,
+                    )
+                }
                 failures = 0
                 delay(2_000)
             } catch (e: CancellationException) {
@@ -147,7 +169,7 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
             } catch (t: Throwable) {
                 // A core restart or a folder that moved: look the session up again, and fall back to
                 // the screen meanwhile rather than showing a chat that stopped growing.
-                session = null
+                root = null
                 failures++
                 if (failures >= 3) _state.update { it.copy(source = Source.Screen) }
                 delay(minOf(30_000L, 1_000L shl minOf(failures, 5)))

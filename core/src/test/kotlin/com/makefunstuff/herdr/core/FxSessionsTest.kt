@@ -14,7 +14,8 @@ class FxSessionsTest {
           {"id":"WW_3BCVrqX5w","title":"android says herdr","workspace_root":"/work/repo",
            "saved_model":"deepseek-flash","state":"working","pid":3469,
            "created_at_ms":1797042999184,"updated_at_ms":1797058568869,
-           "agents":[{"name":"claude","address":"WW_3BCVrqX5w/claude","id":"tuMNF1wWkMjn","state":"idle","agents":[]}]}]}
+           "agents":[{"name":"claude","address":"WW_3BCVrqX5w/claude","id":"tuMNF1wWkMjn","state":"idle",
+                      "agents":[{"name":"claude","address":"WW_3BCVrqX5w/claude/claude","id":"zyFRTBGI75nF","state":"working","agents":[]}]}]}]}
     """.trimIndent()
 
     private val detail = """
@@ -24,7 +25,8 @@ class FxSessionsTest {
            "completed_tool_names":[],
            "tool_call":{"id":"call_1","name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"},
            "execution":{"schema_version":3,"tool_steps":[
-             {"assistant":"","tool_calls":[{"id":"call_1","name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"}]}]}},
+             {"assistant":"","tool_calls":[{"id":"call_1","name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"}]}],
+           "files":[{"path":"/w/a.kt","action":"write"},{"path":"/w/b.kt","action":"read"}]}},
           {"kind":"interrupted","user":{"text":"stop","images":[{"kind":"png"}]},"assistant":null},
           {"kind":"assistant","user":{"text":"and the build?","images":[]},"assistant":"Also fine."}
         ]}
@@ -41,6 +43,16 @@ class FxSessionsTest {
     }
 
     @Test
+    fun readsTheHelpersItNests() {
+        val agent = FxSessions.parseLive(live)[0].agents.single()
+        assertEquals("claude", agent.name)
+        assertEquals("WW_3BCVrqX5w/claude", agent.address)
+        assertEquals("idle", agent.state)
+        assertEquals("WW_3BCVrqX5w/claude/claude", agent.agents.single().address)
+        assertEquals("working", agent.agents.single().state)
+    }
+
+    @Test
     fun readsTurnsAndTheirTools() {
         val turns = FxSessions.parseDetail(detail)
         assertEquals(3, turns.size)
@@ -52,18 +64,20 @@ class FxSessionsTest {
         assertTrue(turns[1].interrupted)
         assertNull(turns[1].assistant)
         assertEquals(1, turns[1].images)
+        assertEquals(listOf("/w/a.kt", "/w/b.kt"), turns[0].files)
     }
 
     @Test
     fun makesChatItems() {
         val items = FxSessions.items(FxSessions.parseDetail(detail))
         val kinds = items.map { it::class.simpleName }
-        assertEquals(listOf("User", "Tool", "Agent", "User", "Notice", "User", "Agent"), kinds)
+        assertEquals(listOf("User", "Tool", "Notice", "Agent", "User", "Notice", "User", "Agent"), kinds)
         val tool = items.filterIsInstance<ChatItem.Tool>().single()
         assertEquals("shell", tool.name)
         assertEquals("just test", tool.summary)
         assertEquals("fx-0-tool-0", tool.id)
-        assertEquals("interrupted", (items[4] as ChatItem.Notice).text)
+        assertEquals("2 files: a.kt, b.kt", (items[2] as ChatItem.Notice).text)
+        assertEquals("interrupted", (items[5] as ChatItem.Notice).text)
     }
 
     @Test

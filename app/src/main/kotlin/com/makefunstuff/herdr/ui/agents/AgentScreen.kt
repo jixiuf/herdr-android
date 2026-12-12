@@ -3,15 +3,18 @@ package com.makefunstuff.herdr.ui.agents
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
+import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.confirmTap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
+import com.makefunstuff.herdr.core.chat.FxSessions
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.guard.Guarded
 import com.makefunstuff.herdr.ui.common.LocalGuard
@@ -525,6 +528,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 Modifier.weight(1f).fillMaxWidth(),
                 textScale = sizes.chat,
                 composer = {
+                    // fx's helpers, when it has any: one chip each, and the session's own when one is open.
+                    if (state.fxOpen != null || state.subagents.isNotEmpty()) FxSubagents(state) { chat.openSubagent(it) }
                     ChatComposer(
                         draft = draft,
                         onDraft = { draft = it },
@@ -806,4 +811,33 @@ private fun Completion(
             )
         }
     }
+}
+
+/** fx's helpers (`<id>/<name>`), as one chip each: the session's own, then those it started, nested ones indented. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FxSubagents(state: AgentChat.State, onOpen: (String?) -> Unit) {
+    val subs = remember(state.subagents) { fxSubs(state.subagents) }
+    if (subs.isEmpty() && state.fxOpen == null) return
+    val options = listOf("session") + subs.map { it.second }
+    val open = state.fxOpen
+    val selected = if (open == null) 0 else subs.indexOfFirst { it.first == open }.let { if (it < 0) 0 else it + 1 }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        options.forEachIndexed { i, label ->
+            HerdrChip(label, selected = i == selected, onClick = { onOpen(if (i == 0) null else subs[i - 1].first) })
+        }
+    }
+}
+
+/** The helpers a session started, depth-first, each as its address and the chip's words. */
+private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<Pair<String, String>> = mutableListOf()): List<Pair<String, String>> {
+    for (s in list) {
+        val name = (if (depth == 0) "" else "· ".repeat(depth)) + s.name
+        out += s.address to (if (s.state.isBlank()) name else "$name · ${s.state}")
+        fxSubs(s.agents, depth + 1, out)
+    }
+    return out
 }

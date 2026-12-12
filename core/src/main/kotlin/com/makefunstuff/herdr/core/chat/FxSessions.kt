@@ -16,11 +16,21 @@ import kotlinx.serialization.json.jsonObject
 object FxSessions {
     private val Json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** A session an fx process has open: the pid it runs as, its state, and the model saved with it. */
-    data class Live(val id: String, val pid: Long, val title: String, val state: String, val model: String?)
+    /** A session an fx process has open: the pid it runs as, its state, the model saved with it, its sub-agents. */
+    data class Live(val id: String, val pid: Long, val title: String, val state: String, val model: String?, val agents: List<Sub> = emptyList())
 
-    /** One turn as fx shows it: what was asked, the tools it called, what it answered. */
-    data class Turn(val user: String, val images: Int, val assistant: String?, val tools: List<Call>, val interrupted: Boolean)
+    /** A helper an fx agent started (`<id>/<name>`), and the helpers it started in turn. */
+    data class Sub(val name: String, val address: String, val id: String, val state: String, val agents: List<Sub> = emptyList())
+
+    /** One turn as fx shows it: what was asked, the tools it called, the files it touched, what it answered. */
+    data class Turn(
+        val user: String,
+        val images: Int,
+        val assistant: String?,
+        val tools: List<Call>,
+        val interrupted: Boolean,
+        val files: List<String> = emptyList(),
+    )
 
     /** One tool a turn called. [arguments] is fx's `arguments_json`, as it was given. */
     data class Call(val id: String?, val name: String, val arguments: String?)
@@ -48,6 +58,7 @@ object FxSessions {
                 title = o.str("title").orEmpty(),
                 state = o.str("state").orEmpty(),
                 model = o.str("saved_model")?.takeIf { it.isNotEmpty() },
+                agents = subs(o),
             )
         }
     }.getOrDefault(emptyList())
@@ -64,6 +75,7 @@ object FxSessions {
                 assistant = e.str("assistant")?.takeIf { it.isNotBlank() },
                 tools = calls(e),
                 interrupted = e.str("kind") == "interrupted",
+                files = files(e),
             )
         }
     }.getOrDefault(emptyList())
@@ -84,8 +96,36 @@ object FxSessions {
                 )
             }
             if (turn.interrupted) add(ChatItem.Notice("fx-$i-stop", "interrupted"))
+            if (turn.files.isNotEmpty()) {
+                val names = turn.files.take(4).joinToString(", ") { it.substringAfterLast('/') }
+                val more = if (turn.files.size > 4) " and ${turn.files.size - 4} more" else ""
+                add(ChatItem.Notice("fx-$i-files", "${turn.files.size} file${if (turn.files.size == 1) "" else "s"}: $names$more"))
+            }
             turn.assistant?.let { add(ChatItem.Agent("fx-$i-agent", it)) }
         }
+    }
+
+    /** The helpers a session started, and theirs, as `fx sessions --live` nests them. */
+    private fun subs(o: JsonObject): List<Sub> {
+        val list = o["agents"] as? JsonArray ?: return emptyList()
+        return list.mapNotNull { it as? JsonObject }.mapNotNull { a ->
+            val name = a.str("name")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            Sub(
+                name = name,
+                address = a.str("address")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null,
+                id = a.str("id").orEmpty(),
+                state = a.str("state").orEmpty(),
+                agents = subs(a),
+            )
+        }
+    }
+
+    /** The files a turn touched, as its execution lists them. */
+    private fun files(e: JsonObject): List<String> {
+        val list = ((e["execution"] as? JsonObject)?.get("files") as? JsonArray) ?: return emptyList()
+        return list.mapNotNull { f ->
+            (f as? JsonObject)?.str("path")?.takeIf { it.isNotBlank() }
+        }.distinct()
     }
 
     /** The tools a turn called: `execution.tool_steps[].tool_calls[]`, and the one `tool_call` a turn may carry. */
