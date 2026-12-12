@@ -106,6 +106,11 @@ object HcMapping {
     private const val ASSISTANT_TAB = "herdr.coordinator.tab"
     private const val ASSISTANT = "herdr.coordinator"
     private const val TASK_SPACE = "herdr.task.space"
+    // herdrel (the Emacs front end for herdr-core) names its own terminals and groups and deliberately
+    // never writes the desktop app's `herdr.space`/`herdr.tab`/`where`: without these, every terminal it
+    // starts falls into "Other terminals" however its owner grouped it.
+    private const val HERDREL_GROUP = "herdrel.group"
+    private const val HERDREL_NAME = "herdrel.name"
 
     /** The agents whose transcript is found from their process (Shepherdr 3.1's chat finds the same two). */
     private val BY_PID = setOf("claude", "codex")
@@ -224,18 +229,24 @@ object HcMapping {
         // A Shepherdr worker names its space and its Assistant's tab, where the desktop app shows it.
         val space = listOf(SPACE, TASK_SPACE, ASSISTANT_SPACE).firstNotNullOfOrNull { t.labels[it]?.takeIf(String::isNotBlank) }
         val tab = listOf(TAB, ASSISTANT_TAB, ASSISTANT).firstNotNullOfOrNull { t.labels[it]?.takeIf(String::isNotBlank) }
-        if (space == null && where == null) return null
+        // herdrel's own group, when the desktop app left no word at all: one workspace per group.
+        val herdrel = t.labels[HERDREL_GROUP]?.takeIf { it.isNotBlank() }
+        if (space == null && where == null && herdrel == null) return null
         val remote = machineOf(t.address)?.let { "$it/" }.orEmpty()
-        val spaceId = scope + remote + (space ?: "where:${names!![0]}")
-        val tabKey = tab ?: names?.getOrNull(1)?.let { "where:$it" } ?: t.address
+        val group = herdrel?.let { "herdrel:$it" }
+        val spaceId = scope + remote + (space ?: group ?: "where:${names!![0]}")
+        val tabKey = tab ?: group?.let { "herdrel" } ?: names?.getOrNull(1)?.let { "where:$it" } ?: t.address
         return Place(
             spaceId = spaceId,
-            spaceName = names?.get(0)?.takeIf { it.isNotBlank() } ?: space ?: "Space",
+            spaceName = names?.get(0)?.takeIf { it.isNotBlank() } ?: space ?: herdrel ?: "Space",
             tabId = "$spaceId/$tabKey",
-            tabName = names?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: tab ?: t.name ?: t.address,
-            named = names?.get(0)?.isNotBlank() == true,
+            tabName = names?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: tab ?: if (group != null) "Terminals" else t.name ?: t.address,
+            named = names?.get(0)?.isNotBlank() == true || (space == null && where == null && group != null),
         )
     }
+
+    /** herdrel's own name for the terminal, when it set one; null otherwise. */
+    private fun herdrelName(t: HcTerminal): String? = t.labels[HERDREL_NAME]?.takeIf { it.isNotBlank() }
 
     /** `rohan` for `rohan/t7`; null for this core's own. */
     private fun machineOf(address: String): String? = address.substringBeforeLast('/', "").ifEmpty { null }
@@ -271,7 +282,7 @@ object HcMapping {
                 tabId = p.tabId,
                 cwd = t.cwd,
                 foregroundCwd = t.foreground?.cwd,
-                label = nameOf(t, p) ?: t.name ?: if (agent == null) t.foreground?.name else null,
+                label = nameOf(t, p) ?: herdrelName(t) ?: t.name ?: if (agent == null) t.foreground?.name else null,
                 agent = agent,
                 terminalTitle = t.title.ifBlank { null },
                 agentStatusRaw = if (isAgent(t)) statusWord(t) else AgentStatus.Unknown.wire,
@@ -281,7 +292,7 @@ object HcMapping {
         val agents = placed.filter { isAgent(it.first) }.map { (t, p) ->
             AgentInfo(
                 terminalId = t.address,
-                name = nameOf(t, p) ?: t.name,
+                name = nameOf(t, p) ?: herdrelName(t) ?: t.name,
                 agent = agentName(t),
                 title = t.status?.msg?.ifBlank { null } ?: t.status?.title?.ifBlank { null },
                 terminalTitle = t.title.ifBlank { null },
