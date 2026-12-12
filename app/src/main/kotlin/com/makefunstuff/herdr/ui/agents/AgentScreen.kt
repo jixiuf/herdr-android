@@ -5,12 +5,14 @@ import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
 import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.confirmTap
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
@@ -524,12 +526,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
+            // fx's helpers, over the chat and clear of the composer: one chip each, the session's own first.
+            if (state.fxOpen != null || state.subagents.isNotEmpty()) FxSubagents(state) { chat.openSubagent(it) }
             ChatSurface(
                 Modifier.weight(1f).fillMaxWidth(),
                 textScale = sizes.chat,
                 composer = {
-                    // fx's helpers, when it has any: one chip each, and the session's own when one is open.
-                    if (state.fxOpen != null || state.subagents.isNotEmpty()) FxSubagents(state) { chat.openSubagent(it) }
                     ChatComposer(
                         draft = draft,
                         onDraft = { draft = it },
@@ -813,21 +815,28 @@ private fun Completion(
     }
 }
 
-/** fx's helpers (`<id>/<name>`), as one chip each: the session's own, then those it started, nested ones indented. */
-@OptIn(ExperimentalLayoutApi::class)
+/** fx's helpers (`<id>/<name>`), as compact chips over the chat: the session's own first, then those it started. */
 @Composable
 private fun FxSubagents(state: AgentChat.State, onOpen: (String?) -> Unit) {
     val subs = remember(state.subagents) { fxSubs(state.subagents) }
     if (subs.isEmpty() && state.fxOpen == null) return
-    val options = listOf("session") + subs.map { it.second }
-    val open = state.fxOpen
-    val selected = if (open == null) 0 else subs.indexOfFirst { it.first == open }.let { if (it < 0) 0 else it + 1 }
-    FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.xs),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    val c = Herdr.colors
+    val options = listOf<String?>(null) + subs.map { it.first }
+    val labels = listOf("session") + subs.map { it.second }
+    val selected = options.indexOf(state.fxOpen).coerceAtLeast(0)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.screen, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        options.forEachIndexed { i, label ->
-            HerdrChip(label, selected = i == selected, onClick = { onOpen(if (i == 0) null else subs[i - 1].first) })
+        options.forEachIndexed { i, address ->
+            val on = i == selected
+            Text(
+                labels[i],
+                style = MaterialTheme.typography.labelMedium,
+                color = if (on) c.accent else c.muted,
+                maxLines = 1,
+                modifier = Modifier.clickable { onOpen(address) }.padding(vertical = 4.dp),
+            )
         }
     }
 }
@@ -836,7 +845,7 @@ private fun FxSubagents(state: AgentChat.State, onOpen: (String?) -> Unit) {
 private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<Pair<String, String>> = mutableListOf()): List<Pair<String, String>> {
     for (s in list) {
         val name = (if (depth == 0) "" else "· ".repeat(depth)) + s.name
-        out += s.address to (if (s.state.isBlank()) name else "$name · ${s.state}")
+        out += s.address to name
         fxSubs(s.agents, depth + 1, out)
     }
     return out
