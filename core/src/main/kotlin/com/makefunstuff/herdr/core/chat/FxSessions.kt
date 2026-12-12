@@ -45,22 +45,30 @@ object FxSessions {
     /** What the turn in progress is saying or running now, as its log's newest lines tell it. */
     data class Running(val turn: Int, val text: String?, val tool: String, val arguments: String?)
 
-    /** The newest stream item of a session's log: its running answer, or the tool it is running. Null when idle. */
+    /** What a session's log says is still running: the answer being written, or a tool with no result yet. */
     fun parseRunning(log: String): Running? {
-        val lines = log.lineSequence().mapNotNull { line ->
-            runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull()
-        }.filter { it.str("kind") == "item" }
-        val last = lines.lastOrNull() ?: return null
-        val turn = (last["turn"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return null
-        val data = last["data"] as? JsonObject
-        return when (last.str("type")) {
-            "assistant_running" -> data?.str("text")?.takeIf { it.isNotBlank() }?.let { Running(turn, it, "", null) }
-            "tool_running" -> {
-                val name = data?.str("tool_name")?.takeIf { it.isNotEmpty() } ?: return null
-                Running(turn, null, name, data.str("arguments_json"))
+        val items = log.lineSequence()
+            .mapNotNull { line -> runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() }
+            .filter { it.str("kind") == "item" }
+            .toList()
+        val turn = items.lastOrNull()?.let { (it["turn"] as? JsonPrimitive)?.content?.toIntOrNull() } ?: return null
+        val inTurn = items.filter { (it["turn"] as? JsonPrimitive)?.content?.toIntOrNull() == turn }
+        fun data(o: JsonObject) = o["data"] as? JsonObject
+        // The answer streams after the last finished one; a tool runs until its call or result lands.
+        val answerAt = inTurn.indexOfLast { it.str("type") == "assistant_running" }
+        val doneAt = inTurn.indexOfLast { it.str("type") == "assistant" }
+        val text = if (answerAt > doneAt) data(inTurn[answerAt])?.str("text")?.takeIf { it.isNotBlank() } else null
+        val toolAt = inTurn.indexOfLast { it.str("type") == "tool_running" }
+        val tool = if (toolAt < 0) null else {
+            val d = data(inTurn[toolAt])
+            val call = d?.str("call_id")
+            val settled = inTurn.drop(toolAt + 1).any {
+                it.str("type") in setOf("tool_call", "tool_result") && data(it)?.str("call_id") == call
             }
-            else -> null
+            if (settled) null else d
         }
+        if (text == null && tool == null) return null
+        return Running(turn, text, tool?.str("tool_name").orEmpty(), tool?.str("arguments_json"))
     }
 
     /** The running turn as chat items, after the finished ones: what it is saying, then the tool it runs. */

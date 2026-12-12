@@ -99,6 +99,26 @@ class FxSessionsTest {
     }
 
     @Test
+    fun readsTheAnswerBeingWritten() {
+        val log = """
+            {"kind":"item","turn":1,"type":"assistant","data":{"text":"First."}}
+            {"kind":"item","turn":2,"type":"assistant_running","data":{"text":"Half a sen"}}
+        """.trimIndent()
+        val running = FxSessions.parseRunning(log)
+        assertEquals("Half a sen", running?.text)
+        assertEquals("", running?.tool)
+    }
+
+    @Test
+    fun aToolWithItsResultIsNotRunning() {
+        val log = """
+            {"kind":"item","turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{}"}}
+            {"kind":"item","turn":2,"type":"tool_result","data":{"call_id":"c1","status":"ok"}}
+        """.trimIndent()
+        assertNull(FxSessions.parseRunning(log))
+    }
+
+    @Test
     fun theEndOfATurnIsNotRunning() {
         val log = """
             {"kind":"item","turn":1,"type":"assistant_running","data":{"text":"Done."}}
