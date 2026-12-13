@@ -130,12 +130,14 @@ class FxSessionsTest {
     }
 
     @Test
-    fun aTurnThatOnlyStartedHasNothingToShow() {
+    fun aTurnThatOnlyStartedShowsWhatWasAsked() {
         val log = """
-            {"kind":"item","turn":2,"type":"user","data":{"text":"hi"}}
-            {"kind":"item","turn":2,"type":"recovery","data":{}}
+            {"kind":"item","seq":1,"turn":2,"type":"user","data":{"text":"hi","images":[]}}
+            {"kind":"item","seq":2,"turn":2,"type":"recovery","data":{}}
         """.trimIndent()
-        assertNull(FxSessions.parseLiveTurn(log))
+        val live = FxSessions.parseLiveTurn(log)!!
+        assertEquals(1, live.items.size)
+        assertEquals("hi", (live.items[0] as ChatItem.User).text)
     }
 
     @Test

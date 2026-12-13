@@ -167,7 +167,7 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                     s.copy(
                         source = Source.Transcript,
                         items = items,
-                        pending = unseen(s.pending, items),
+                        pending = unseen(s.pending, items + running),
                         use = session?.model?.let { ModelUse(model = it) } ?: s.use,
                         subagents = session?.agents.orEmpty(),
                         fxOpen = openSub,

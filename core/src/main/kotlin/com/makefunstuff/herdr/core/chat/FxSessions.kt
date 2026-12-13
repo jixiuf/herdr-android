@@ -68,6 +68,11 @@ object FxSessions {
             val seq = (e["seq"] as? JsonPrimitive)?.content ?: continue
             val data = e["data"] as? JsonObject
             when (e.str("type")) {
+                // What was asked, while the turn runs: the CLI only carries it once the turn ends.
+                "user" -> data?.str("text")?.takeIf { it.isNotBlank() }?.let {
+                    val images = (data["images"] as? JsonArray)?.size ?: 0
+                    out += ChatItem.User("fx-live-user", it, images)
+                }
                 "assistant" -> {
                     val text = data?.str("text")?.takeIf { it.isNotBlank() } ?: continue
                     streamed = (out.getOrNull(streamingAt) as? ChatItem.Agent)?.text
