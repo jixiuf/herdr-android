@@ -56,6 +56,8 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
         val subagents: List<FxSessions.Sub> = emptyList(),
         /** The fx session or helper whose turns are shown (`<id>/<name>`), null for the session itself. */
         val fxOpen: String? = null,
+        /** What fx's turn in progress is saying or running now; null when nothing is running. */
+        val fxLive: FxSessions.Running? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -154,11 +156,13 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                 // The turn in progress isn't in the CLI's view yet: its own log's newest line says what it
                 // is saying or running, which is what the screen would show anyway.
                 val running = if (openSub == null && session?.state == "working") {
-                    runCatching { FxSessions.parseRunning(connection.run(FxSessions.liveTailCommand(id), timeoutSeconds = 15).stdout) }.getOrNull()
+                    runCatching {
+                        FxSessions.parseRunning(connection.run(FxSessions.liveTailCommand(id), timeoutSeconds = 15).stdout)
+                    }.getOrNull()
                 } else {
                     null
                 }
-                val items = FxSessions.items(turns) + FxSessions.runningItems(running)
+                val items = FxSessions.items(turns)
                 _state.update { s ->
                     s.copy(
                         source = Source.Transcript,
@@ -167,6 +171,7 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                         use = session?.model?.let { ModelUse(model = it) } ?: s.use,
                         subagents = session?.agents.orEmpty(),
                         fxOpen = openSub,
+                        fxLive = running,
                     )
                 }
                 failures = 0
@@ -178,7 +183,7 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                 // the screen meanwhile rather than showing a chat that stopped growing.
                 root = null
                 failures++
-                if (failures >= 3) _state.update { it.copy(source = Source.Screen) }
+                if (failures >= 3) _state.update { it.copy(source = Source.Screen, fxLive = null) }
                 delay(minOf(30_000L, 1_000L shl minOf(failures, 5)))
             }
         }

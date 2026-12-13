@@ -91,11 +91,7 @@ class FxSessionsTest {
         val running = FxSessions.parseRunning(log)
         assertEquals("shell", running?.tool)
         assertTrue(running?.arguments!!.contains("git status"))
-        val items = FxSessions.runningItems(running)
-        assertEquals(listOf("Tool"), items.map { it::class.simpleName })
-        val tool = items[0] as ChatItem.Tool
-        assertEquals("git status", tool.summary)
-        assertEquals(com.makefunstuff.herdr.core.chat.ToolState.Running, tool.state)
+        assertEquals("git status", FxSessions.summaryOf(running?.arguments, "shell"))
     }
 
     @Test
@@ -125,7 +121,6 @@ class FxSessionsTest {
             {"kind":"item","turn":1,"type":"assistant","data":{"text":"Done."}}
         """.trimIndent()
         assertNull(FxSessions.parseRunning(log))
-        assertTrue(FxSessions.runningItems(null).isEmpty())
     }
 
     @Test

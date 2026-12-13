@@ -457,12 +457,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // Voice messages still on the phone (on their way, or not sent) come after what the agent has.
     // One whose `@path` is on its way already shows as that.
     val waitingVoice = voice.notes.filter { n -> !n.sent && state.pending.none { p -> n.remote != null && VoiceNotes.mentioned(p.text) == n.remote } }
-    val rows = remember(turns, steps, live, opened.toMap(), machineNow, state.pending, state.source, state.screen, state.truncated, state.thinking, waitingVoice) {
+    val rows = remember(turns, steps, live, opened.toMap(), machineNow, state.pending, state.source, state.screen, state.truncated, state.thinking, state.fxLive, waitingVoice) {
         buildList {
             if (state.truncated) add(ChatRow.Info("truncated", "Earlier messages aren't loaded"))
             when (state.source) {
                 AgentChat.Source.Transcript -> addAll(
-                    chatRows(turns, steps, live, opened, machineNow, state.thinking) { at -> clock(at - ahead, now, zone) },
+                    chatRows(turns, steps, live, opened, machineNow, state.thinking, state.fxLive) { at -> clock(at - ahead, now, zone) },
                 )
                 AgentChat.Source.Screen -> {
                     add(ChatRow.Info("screen-note", "No transcript for this agent, so this is its screen"))

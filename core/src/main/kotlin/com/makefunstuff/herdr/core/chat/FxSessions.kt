@@ -71,23 +71,6 @@ object FxSessions {
         return Running(turn, text, tool?.str("tool_name").orEmpty(), tool?.str("arguments_json"))
     }
 
-    /** The running turn as chat items, after the finished ones: what it is saying, then the tool it runs. */
-    fun runningItems(running: Running?): List<ChatItem> = buildList {
-        if (running == null) return@buildList
-        running.text?.let { add(ChatItem.Agent("fx-live-text", it)) }
-        if (running.tool.isNotEmpty()) {
-            add(
-                ChatItem.Tool(
-                    id = "fx-live-tool",
-                    name = running.tool,
-                    summary = argumentsSummary(running.arguments) ?: running.tool,
-                    input = running.arguments,
-                    state = ToolState.Running,
-                ),
-            )
-        }
-    }
-
     /** The last [tail] finished turns of session [id]. The turn in progress isn't saved yet, so it isn't here. */
     fun detailCommand(cwd: String?, id: String, tail: Int = 200): String =
         login(inFolder(cwd, "fx session " + quote(id) + " --json --tail " + tail.coerceIn(1, 1000)))
@@ -197,6 +180,9 @@ object FxSessions {
 
     /** The one line worth showing for a call: its command, path or query when its arguments name one. */
     private fun summary(call: Call): String = argumentsSummary(call.arguments) ?: call.name
+
+    /** The one line worth showing for a tool call's arguments. */
+    fun summaryOf(arguments: String?, name: String = ""): String? = argumentsSummary(arguments) ?: name.ifEmpty { null }
 
     private fun argumentsSummary(arguments: String?): String? {
         val call = Call(null, "", arguments)

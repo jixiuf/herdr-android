@@ -55,6 +55,7 @@ import com.makefunstuff.herdr.ui.theme.CodeStyle
 import androidx.compose.ui.draw.drawBehind
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
 import com.makefunstuff.herdr.core.chat.ChatItem
+import com.makefunstuff.herdr.core.chat.FxSessions
 import com.makefunstuff.herdr.core.chat.ToolState
 import com.makefunstuff.herdr.core.chat.Away
 import com.makefunstuff.herdr.core.chat.ChatTurn
@@ -136,6 +137,7 @@ fun chatRows(
     opened: Map<String, Boolean>,
     now: Long,
     thinking: String? = null,
+    liveFx: FxSessions.Running? = null,
     time: (Long) -> String?,
 ): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
@@ -174,6 +176,14 @@ fun chatRows(
             // which may be its answer while a hook still runs.
             newest is ChatItem.Tool && newest.state != ToolState.Running ->
                 rows += ChatRow.Thinking("thinking/${turn.key}")
+        }
+    }
+    // fx tells us what its turn in progress is saying or running, which its own view doesn't hold yet.
+    if (liveFx != null) {
+        liveFx.text?.let { rows += ChatRow.Agent(ChatItem.Agent("fx-live-text", it), quiet = true) }
+        if (liveFx.tool.isNotEmpty()) {
+            val line = FxSessions.summaryOf(liveFx.arguments, liveFx.tool)
+            rows += ChatRow.Notice(ChatItem.Notice("fx-live-tool", "running ${liveFx.tool}: $line"))
         }
     }
     return rows
