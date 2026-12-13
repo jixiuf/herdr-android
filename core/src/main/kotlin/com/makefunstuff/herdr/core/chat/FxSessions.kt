@@ -30,7 +30,12 @@ object FxSessions {
         val tools: List<Call>,
         val interrupted: Boolean,
         val files: List<String> = emptyList(),
+        /** The turn as fx posed it: what it said before each batch of calls, in order. */
+        val steps: List<Step> = emptyList(),
     )
+
+    /** What fx said, then the tools it called, between one answer and the next. */
+    data class Step(val assistant: String?, val calls: List<Call>)
 
     /** One tool a turn called. [arguments] is fx's `arguments_json`, as it was given. */
     data class Call(val id: String?, val name: String, val arguments: String?)
@@ -106,7 +111,8 @@ object FxSessions {
                 user = user?.str("text").orEmpty(),
                 images = (user?.get("images") as? JsonArray)?.size ?: 0,
                 assistant = e.str("assistant")?.takeIf { it.isNotBlank() },
-                tools = calls(e),
+                tools = steps(e).flatMap { it.calls },
+                steps = steps(e),
                 interrupted = e.str("kind") == "interrupted",
                 files = files(e),
             )
@@ -117,16 +123,14 @@ object FxSessions {
     fun items(turns: List<Turn>): List<ChatItem> = buildList {
         turns.forEachIndexed { i, turn ->
             if (turn.user.isNotEmpty() || turn.images > 0) add(ChatItem.User("fx-$i-user", turn.user, turn.images))
-            turn.tools.forEachIndexed { j, call ->
-                add(
-                    ChatItem.Tool(
-                        id = "fx-$i-tool-$j",
-                        name = call.name,
-                        summary = summary(call),
-                        input = call.arguments,
-                        state = ToolState.Done,
-                    ),
-                )
+            if (turn.steps.isEmpty()) {
+                turn.tools.forEachIndexed { j, call -> add(toolItem("fx-$i-tool-$j", call)) }
+            } else {
+                turn.steps.forEachIndexed { j, step ->
+                    // fx's own words between batches of calls: the thread a plain list of tools loses.
+                    step.assistant?.takeIf { it.isNotBlank() }?.let { add(ChatItem.Agent("fx-$i-say-$j", it)) }
+                    step.calls.forEachIndexed { k, call -> add(toolItem("fx-$i-tool-$j-$k", call)) }
+                }
             }
             if (turn.interrupted) add(ChatItem.Notice("fx-$i-stop", "interrupted"))
             if (turn.files.isNotEmpty()) {
@@ -162,6 +166,25 @@ object FxSessions {
     }
 
     /** The tools a turn called: `execution.tool_steps[].tool_calls[]`, and the one `tool_call` a turn may carry. */
+    /** The turn's calls in order, each with what fx said just before it. */
+    private fun steps(entry: JsonObject): List<Step> {
+        val array = (entry["execution"] as? JsonObject)?.get("tool_steps") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { it as? JsonObject }.map { step ->
+            Step(
+                assistant = step.str("assistant"),
+                calls = (step["tool_calls"] as? JsonArray).orEmpty().mapNotNull { c ->
+                    (c as? JsonObject)?.let { o ->
+                        val name = o.str("name")?.takeIf { n -> n.isNotEmpty() } ?: return@mapNotNull null
+                        Call(o.str("id"), name, o.str("arguments_json"))
+                    }
+                },
+            )
+        }
+    }
+
+    private fun toolItem(id: String, call: Call) =
+        ChatItem.Tool(id = id, name = call.name, summary = summary(call), input = call.arguments, state = ToolState.Done)
+
     private fun calls(entry: JsonObject): List<Call> {
         val out = LinkedHashMap<String, Call>()
         fun put(o: JsonObject) {

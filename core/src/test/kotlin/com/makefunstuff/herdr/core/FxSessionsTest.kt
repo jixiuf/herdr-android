@@ -25,7 +25,7 @@ class FxSessionsTest {
            "completed_tool_names":[],
            "tool_call":{"id":"call_1","name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"},
            "execution":{"schema_version":3,"tool_steps":[
-             {"assistant":"","tool_calls":[{"id":"call_1","name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"}]}],
+             {"assistant":"Let me look.","tool_calls":[{"id":"call_1","name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"}]}],
            "files":[{"path":"/w/a.kt","action":"write"},{"path":"/w/b.kt","action":"read"}]}},
           {"kind":"interrupted","user":{"text":"stop","images":[{"kind":"png"}]},"assistant":null},
           {"kind":"assistant","user":{"text":"and the build?","images":[]},"assistant":"Also fine."}
@@ -71,13 +71,14 @@ class FxSessionsTest {
     fun makesChatItems() {
         val items = FxSessions.items(FxSessions.parseDetail(detail))
         val kinds = items.map { it::class.simpleName }
-        assertEquals(listOf("User", "Tool", "Notice", "Agent", "User", "Notice", "User", "Agent"), kinds)
+        assertEquals(listOf("User", "Agent", "Tool", "Notice", "Agent", "User", "Notice", "User", "Agent"), kinds)
+        assertEquals("Let me look.", (items[1] as ChatItem.Agent).text)
         val tool = items.filterIsInstance<ChatItem.Tool>().single()
         assertEquals("shell", tool.name)
         assertEquals("just test", tool.summary)
-        assertEquals("fx-0-tool-0", tool.id)
-        assertEquals("2 files: a.kt, b.kt", (items[2] as ChatItem.Notice).text)
-        assertEquals("interrupted", (items[5] as ChatItem.Notice).text)
+        assertEquals("fx-0-tool-0-0", tool.id)
+        assertEquals("2 files: a.kt, b.kt", (items[3] as ChatItem.Notice).text)
+        assertEquals("interrupted", (items[6] as ChatItem.Notice).text)
     }
 
     @Test
