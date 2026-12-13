@@ -47,33 +47,67 @@ object FxSessions {
     fun liveTailCommand(id: String): String =
         login("tail -n 400 \"\$HOME/.fx/sessions/v2/" + id.filter { it.isLetterOrDigit() || it == '_' || it == '-' } + "/log.jsonl\" 2>/dev/null")
 
-    /** What the turn in progress is saying or running now, as its log's newest lines tell it. */
-    data class Running(val turn: Int, val text: String?, val tool: String, val arguments: String?)
+    /** The turn fx is on now, as far as its log goes: what it said and the tools it ran, in order. */
+    data class LiveTurn(val turn: Int, val items: List<ChatItem>)
 
-    /** What a session's log says is still running: the answer being written, or a tool with no result yet. */
-    fun parseRunning(log: String): Running? {
-        val items = log.lineSequence()
+    /** The turn in progress, read from the end of a session's log; null when that turn says nothing yet. */
+    fun parseLiveTurn(log: String): LiveTurn? {
+        val logItems = log.lineSequence()
             .mapNotNull { line -> runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() }
             .filter { it.str("kind") == "item" }
             .toList()
-        val turn = items.lastOrNull()?.let { (it["turn"] as? JsonPrimitive)?.content?.toIntOrNull() } ?: return null
-        val inTurn = items.filter { (it["turn"] as? JsonPrimitive)?.content?.toIntOrNull() == turn }
-        fun data(o: JsonObject) = o["data"] as? JsonObject
-        // The answer streams after the last finished one; a tool runs until its call or result lands.
-        val answerAt = inTurn.indexOfLast { it.str("type") == "assistant_running" }
-        val doneAt = inTurn.indexOfLast { it.str("type") == "assistant" }
-        val text = if (answerAt > doneAt) data(inTurn[answerAt])?.str("text")?.takeIf { it.isNotBlank() } else null
-        val toolAt = inTurn.indexOfLast { it.str("type") == "tool_running" }
-        val tool = if (toolAt < 0) null else {
-            val d = data(inTurn[toolAt])
-            val call = d?.str("call_id")
-            val settled = inTurn.drop(toolAt + 1).any {
-                it.str("type") in setOf("tool_call", "tool_result") && data(it)?.str("call_id") == call
+        val turn = logItems.lastOrNull()?.let { (it["turn"] as? JsonPrimitive)?.content?.toIntOrNull() } ?: return null
+        val inTurn = logItems.filter { (it["turn"] as? JsonPrimitive)?.content?.toIntOrNull() == turn }
+        val out = mutableListOf<ChatItem>()
+        val tools = LinkedHashMap<String, ChatItem.Tool>()
+        val settled = HashSet<String>()
+        // fx streams an answer as several notices and records the settled one after them.
+        var streamingAt = -1
+        var streamed: String? = null
+        for (e in inTurn) {
+            val seq = (e["seq"] as? JsonPrimitive)?.content ?: continue
+            val data = e["data"] as? JsonObject
+            when (e.str("type")) {
+                "assistant" -> {
+                    val text = data?.str("text")?.takeIf { it.isNotBlank() } ?: continue
+                    streamed = (out.getOrNull(streamingAt) as? ChatItem.Agent)?.text
+                    streamingAt = -1
+                    if (streamed?.trim() != text.trim()) out += ChatItem.Agent("fx-live-$seq", text)
+                }
+                "assistant_running" -> {
+                    val text = data?.str("text")?.takeIf { it.isNotBlank() } ?: continue
+                    val at = streamingAt
+                    if (at >= 0 && at < out.size && out[at] is ChatItem.Agent) {
+                        out[at] = (out[at] as ChatItem.Agent).copy(text = text)
+                    } else {
+                        out += ChatItem.Agent("fx-live-$seq", text)
+                        streamingAt = out.lastIndex
+                    }
+                }
+                "tool_running", "tool_call" -> {
+                    val call = data?.str("call_id")?.takeIf { it.isNotEmpty() } ?: continue
+                    // A call is recorded when it starts and again when it runs: one row.
+                    if (tools.containsKey(call)) continue
+                    val name = data.str("tool_name")?.takeIf { it.isNotEmpty() } ?: continue
+                    val tool = ChatItem.Tool(
+                        id = "fx-live-tool-$call",
+                        name = name,
+                        summary = summaryOf(data.str("arguments_json"), name) ?: name,
+                        input = data.str("arguments_json"),
+                        state = ToolState.Running,
+                    )
+                    tools[call] = tool
+                    out += tool
+                }
+                "tool_result" -> data?.str("call_id")?.let { settled += it }
             }
-            if (settled) null else d
         }
-        if (text == null && tool == null) return null
-        return Running(turn, text, tool?.str("tool_name").orEmpty(), tool?.str("arguments_json"))
+        if (out.isEmpty()) return null
+        // A call whose result landed is done, whatever order the records arrived in.
+        val rows = out.map { item ->
+            if (item is ChatItem.Tool && item.id.removePrefix("fx-live-tool-") in settled) item.copy(state = ToolState.Done) else item
+        }
+        return LiveTurn(turn, rows.takeLast(80))
     }
 
     /** The last [tail] finished turns of session [id]. The turn in progress isn't saved yet, so it isn't here. */

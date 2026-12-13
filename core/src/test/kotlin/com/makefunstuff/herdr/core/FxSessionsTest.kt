@@ -1,6 +1,7 @@
 package com.makefunstuff.herdr.core
 
 import com.makefunstuff.herdr.core.chat.ChatItem
+import com.makefunstuff.herdr.core.chat.ToolState
 import com.makefunstuff.herdr.core.chat.FxSessions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,44 +85,57 @@ class FxSessionsTest {
     @Test
     fun readsTheTurnInProgressFromTheLog() {
         val log = """
-            {"kind":"item","turn":1,"type":"assistant_running","data":{"text":"Looking at it.","provider_replay":null}}
-            {"kind":"item","turn":1,"type":"assistant","data":{"text":"Looking at it."}}
-            {"kind":"item","turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"git status\"}"}}
-            {"kind":"turn_started","turn":2}
+            {"kind":"item","turn":1,"type":"assistant","data":{"text":"Finished."}}
+            {"kind":"item","seq":1,"turn":2,"type":"assistant","data":{"text":"Looking at it."}}
+            {"kind":"item","seq":2,"turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"git status\"}"}}
+            {"kind":"item","seq":3,"turn":2,"type":"tool_result","data":{"call_id":"c1","status":"ok"}}
+            {"kind":"item","seq":4,"turn":2,"type":"tool_running","data":{"call_id":"c2","tool_name":"shell","arguments_json":"{\"action\":\"run\",\"command\":\"just test\"}"}}
+            {"kind":"item","seq":5,"turn":2,"type":"assistant_running","data":{"text":"Half a sen"}}
+            {"kind":"turn_started","turn":3}
         """.trimIndent()
-        val running = FxSessions.parseRunning(log)
-        assertEquals("shell", running?.tool)
-        assertTrue(running?.arguments!!.contains("git status"))
-        assertEquals("git status", FxSessions.summaryOf(running?.arguments, "shell"))
+        val live = FxSessions.parseLiveTurn(log)!!
+        assertEquals(2, live.turn)
+        assertEquals(listOf("Agent", "Tool", "Tool", "Agent"), live.items.map { it::class.simpleName })
+        assertEquals("Looking at it.", (live.items[0] as ChatItem.Agent).text)
+        assertEquals(ToolState.Done, (live.items[1] as ChatItem.Tool).state)
+        val running = live.items[2] as ChatItem.Tool
+        assertEquals(ToolState.Running, running.state)
+        assertEquals("just test", running.summary)
+        assertEquals("Half a sen", (live.items[3] as ChatItem.Agent).text)
     }
 
     @Test
-    fun readsTheAnswerBeingWritten() {
+    fun oneRowPerCallEvenWhenFxRecordsItTwice() {
         val log = """
-            {"kind":"item","turn":1,"type":"assistant","data":{"text":"First."}}
-            {"kind":"item","turn":2,"type":"assistant_running","data":{"text":"Half a sen"}}
+            {"kind":"item","seq":1,"turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"command\":\"ls\"}"}}
+            {"kind":"item","seq":2,"turn":2,"type":"tool_call","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"command\":\"ls\"}"}}
+            {"kind":"item","seq":3,"turn":2,"type":"tool_result","data":{"call_id":"c1","status":"ok"}}
         """.trimIndent()
-        val running = FxSessions.parseRunning(log)
-        assertEquals("Half a sen", running?.text)
-        assertEquals("", running?.tool)
+        val live = FxSessions.parseLiveTurn(log)!!
+        assertEquals(1, live.items.size)
+        assertEquals("fx-live-tool-c1", (live.items[0] as ChatItem.Tool).id)
+        assertEquals(ToolState.Done, (live.items[0] as ChatItem.Tool).state)
     }
 
     @Test
-    fun aToolWithItsResultIsNotRunning() {
+    fun streamsOneAnswerWithoutRepeatingIt() {
         val log = """
-            {"kind":"item","turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{}"}}
-            {"kind":"item","turn":2,"type":"tool_result","data":{"call_id":"c1","status":"ok"}}
+            {"kind":"item","seq":1,"turn":2,"type":"assistant_running","data":{"text":"Half"}}
+            {"kind":"item","seq":2,"turn":2,"type":"assistant_running","data":{"text":"Half a sen"}}
+            {"kind":"item","seq":3,"turn":2,"type":"assistant","data":{"text":"Half a sen"}}
         """.trimIndent()
-        assertNull(FxSessions.parseRunning(log))
+        val live = FxSessions.parseLiveTurn(log)!!
+        assertEquals(1, live.items.size)
+        assertEquals("Half a sen", (live.items[0] as ChatItem.Agent).text)
     }
 
     @Test
-    fun theEndOfATurnIsNotRunning() {
+    fun aTurnThatOnlyStartedHasNothingToShow() {
         val log = """
-            {"kind":"item","turn":1,"type":"assistant_running","data":{"text":"Done."}}
-            {"kind":"item","turn":1,"type":"assistant","data":{"text":"Done."}}
+            {"kind":"item","turn":2,"type":"user","data":{"text":"hi"}}
+            {"kind":"item","turn":2,"type":"recovery","data":{}}
         """.trimIndent()
-        assertNull(FxSessions.parseRunning(log))
+        assertNull(FxSessions.parseLiveTurn(log))
     }
 
     @Test
