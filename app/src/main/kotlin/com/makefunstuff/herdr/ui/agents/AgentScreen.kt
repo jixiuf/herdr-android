@@ -3,15 +3,20 @@ package com.makefunstuff.herdr.ui.agents
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
+import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.confirmTap
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
+import com.makefunstuff.herdr.core.chat.FxSessions
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.guard.Guarded
 import com.makefunstuff.herdr.ui.common.LocalGuard
@@ -452,12 +457,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // Voice messages still on the phone (on their way, or not sent) come after what the agent has.
     // One whose `@path` is on its way already shows as that.
     val waitingVoice = voice.notes.filter { n -> !n.sent && state.pending.none { p -> n.remote != null && VoiceNotes.mentioned(p.text) == n.remote } }
-    val rows = remember(turns, steps, live, opened.toMap(), machineNow, state.pending, state.source, state.screen, state.truncated, state.thinking, waitingVoice) {
+    val rows = remember(turns, steps, live, opened.toMap(), machineNow, state.pending, state.source, state.screen, state.truncated, state.thinking, state.fxLive, waitingVoice) {
         buildList {
             if (state.truncated) add(ChatRow.Info("truncated", "Earlier messages aren't loaded"))
             when (state.source) {
                 AgentChat.Source.Transcript -> addAll(
-                    chatRows(turns, steps, live, opened, machineNow, state.thinking) { at -> clock(at - ahead, now, zone) },
+                    chatRows(turns, steps, live, opened, machineNow, state.thinking, state.fxLive) { at -> clock(at - ahead, now, zone) },
                 )
                 AgentChat.Source.Screen -> {
                     add(ChatRow.Info("screen-note", "No transcript for this agent, so this is its screen"))
@@ -521,6 +526,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
+            // fx's helpers, over the chat and clear of the composer: one chip each, the session's own first.
+            if (state.fxOpen != null || state.subagents.isNotEmpty()) FxSubagents(state) { chat.openSubagent(it) }
             ChatSurface(
                 Modifier.weight(1f).fillMaxWidth(),
                 textScale = sizes.chat,
@@ -806,4 +813,40 @@ private fun Completion(
             )
         }
     }
+}
+
+/** fx's helpers (`<id>/<name>`), as compact chips over the chat: the session's own first, then those it started. */
+@Composable
+private fun FxSubagents(state: AgentChat.State, onOpen: (String?) -> Unit) {
+    val subs = remember(state.subagents) { fxSubs(state.subagents) }
+    if (subs.isEmpty() && state.fxOpen == null) return
+    val c = Herdr.colors
+    val options = listOf<String?>(null) + subs.map { it.first }
+    val labels = listOf("session") + subs.map { it.second }
+    val selected = options.indexOf(state.fxOpen).coerceAtLeast(0)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.screen, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
+    ) {
+        options.forEachIndexed { i, address ->
+            val on = i == selected
+            Text(
+                labels[i],
+                style = MaterialTheme.typography.labelMedium,
+                color = if (on) c.accent else c.muted,
+                maxLines = 1,
+                modifier = Modifier.clickable { onOpen(address) }.padding(vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** The helpers a session started, depth-first, each as its address and the chip's words. */
+private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<Pair<String, String>> = mutableListOf()): List<Pair<String, String>> {
+    for (s in list) {
+        val name = (if (depth == 0) "" else "· ".repeat(depth)) + s.name
+        out += s.address to name
+        fxSubs(s.agents, depth + 1, out)
+    }
+    return out
 }

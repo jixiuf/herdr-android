@@ -52,6 +52,12 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
          * as it streams but write it to the transcript only with the call or words it led to ([Thinking.onScreen]).
          */
         val thinking: String? = null,
+        /** The helpers fx says the session has, and theirs (fx nests them); empty for other agents. */
+        val subagents: List<FxSessions.Sub> = emptyList(),
+        /** The fx session or helper whose turns are shown (`<id>/<name>`), null for the session itself. */
+        val fxOpen: String? = null,
+        /** fx's turn in progress as its log shows it: what it said, and the tools it ran; empty when idle. */
+        val fxLive: List<ChatItem> = emptyList(),
     )
 
     private val _state = MutableStateFlow(State())
@@ -96,20 +102,91 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
 
     private suspend fun followTranscript() {
         host.state
-            .map { s -> s.view?.agents?.firstOrNull { it.paneId == paneId }?.let { it.agent to it.agentSession } }
+            .map { s -> s.view?.agents?.firstOrNull { it.paneId == paneId }?.let { Triple(it.agent, it.agentSession, it.cwd) } }
             .distinctUntilChanged()
-            .collectLatest { pair ->
-                val kind = pair?.first
-                val ref = pair?.second
+            .collectLatest { found ->
+                val kind = found?.first
+                val ref = found?.second
+                // fx answers for its own sessions through its CLI: its log is fx's own, not this app's.
+                if (ref?.agent == "fx") { followFx(found?.third); return@collectLatest }
                 val transcript = kind?.let { Transcript.forAgent(ref?.agent?.ifEmpty { null } ?: it) }
                 if (ref == null || transcript == null || ref.value.isEmpty()) {
                     // No transcript for this agent: show its screen. An agent that just started
                     // reports its session a moment later, which restarts this block.
-                    if (pair != null || host.state.value.view != null) _state.update { it.copy(source = Source.Screen) }
+                    if (found != null || host.state.value.view != null) _state.update { it.copy(source = Source.Screen) }
                     return@collectLatest
                 }
                 followLoop(ref, kind)
             }
+    }
+
+    /**
+     * fx's turns, read from fx itself: `fx sessions --live --json` says which session the pane's pid
+     * runs, then `fx session <id> --json` is asked again as the turns grow. Both take no lock, so
+     * reading never disturbs the agent, and the session log's format stays fx's business.
+     */
+    /** The helper whose chat the person opened (`<id>/<name>`), null for the session itself. */
+    @Volatile private var openSub: String? = null
+
+    /** Shows a helper's own chat, or the session's when [address] is null. */
+    fun openSubagent(address: String?) {
+        openSub = address
+        _state.update { it.copy(fxOpen = address) }
+    }
+
+    private suspend fun followFx(cwd: String?) {
+        var root: String? = null
+        var failures = 0
+        while (true) {
+            try {
+                val connection = host.awaitConnection(timeoutMs = 60_000)
+                // `--live` says which session the pane runs and what helpers it started; cheap each pass.
+                val pid = agent()?.agentSession?.value?.toLongOrNull()
+                val live = FxSessions.parseLive(connection.run(FxSessions.liveCommand(cwd), timeoutSeconds = 15).stdout)
+                if (root == null && pid != null) root = live.firstOrNull { it.pid == pid }?.id
+                val session = live.firstOrNull { it.id == root }
+                val id = openSub ?: root
+                if (id == null) {
+                    // Nothing open yet: fx may still be starting, or this isn't its session's folder.
+                    _state.update { it.copy(source = Source.Screen) }
+                    delay(5_000)
+                    continue
+                }
+                val turns = FxSessions.parseDetail(connection.run(FxSessions.detailCommand(cwd, id), timeoutSeconds = 20).stdout)
+                // The turn in progress isn't in the CLI's view yet: its own log holds what it has said and
+                // run so far, which is what the screen would show anyway.
+                val running = if (openSub == null && session?.state == "working") {
+                    runCatching {
+                        FxSessions.parseLiveTurn(connection.run(FxSessions.liveTailCommand(id), timeoutSeconds = 15).stdout)?.items.orEmpty()
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val items = FxSessions.items(turns)
+                _state.update { s ->
+                    s.copy(
+                        source = Source.Transcript,
+                        items = items,
+                        pending = unseen(s.pending, items + running),
+                        use = session?.model?.let { ModelUse(model = it) } ?: s.use,
+                        subagents = session?.agents.orEmpty(),
+                        fxOpen = openSub,
+                        fxLive = running,
+                    )
+                }
+                failures = 0
+                delay(2_000)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // A core restart or a folder that moved: look the session up again, and fall back to
+                // the screen meanwhile rather than showing a chat that stopped growing.
+                root = null
+                failures++
+                if (failures >= 3) _state.update { it.copy(source = Source.Screen, fxLive = emptyList()) }
+                delay(minOf(30_000L, 1_000L shl minOf(failures, 5)))
+            }
+        }
     }
 
     private suspend fun followLoop(ref: AgentSessionRef, kind: String) {

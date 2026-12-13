@@ -55,6 +55,7 @@ import com.makefunstuff.herdr.ui.theme.CodeStyle
 import androidx.compose.ui.draw.drawBehind
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
 import com.makefunstuff.herdr.core.chat.ChatItem
+import com.makefunstuff.herdr.core.chat.FxSessions
 import com.makefunstuff.herdr.core.chat.ToolState
 import com.makefunstuff.herdr.core.chat.Away
 import com.makefunstuff.herdr.core.chat.ChatTurn
@@ -136,6 +137,7 @@ fun chatRows(
     opened: Map<String, Boolean>,
     now: Long,
     thinking: String? = null,
+    liveFx: List<ChatItem> = emptyList(),
     time: (Long) -> String?,
 ): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
@@ -176,6 +178,8 @@ fun chatRows(
                 rows += ChatRow.Thinking("thinking/${turn.key}")
         }
     }
+    // fx's turn in progress, which its own view doesn't hold until it ends: the words and calls so far.
+    if (liveFx.isNotEmpty()) rows += workRows(liveFx, steps, quiet = true, opened)
     return rows
 }
 
