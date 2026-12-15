@@ -226,6 +226,8 @@ class ChatSearchTest {
         val chat = ChatSearch.Chat("w1:p1", AgentSessionRef(agent = "claude", kind = "id", value = "abc"))
         assertTrue(ChatSearch.commands("jo", listOf(chat)).isEmpty())
         assertTrue(ChatSearch.commands("jobs", listOf(chat.copy(session = chat.session.copy(agent = "gemini")))).isEmpty())
+        // Goose's transcript lives in a SQLite database, not a text file, so it is left to its own search.
+        assertTrue(ChatSearch.commands("jobs", listOf(chat.copy(session = chat.session.copy(agent = "goose")))).isEmpty())
         assertTrue(ChatSearch.commands("jobs", emptyList()).isEmpty())
     }
 
@@ -271,6 +273,9 @@ class StartWorkTest {
             IntegrationInfo("claude", available = true, state = "current"),
         )
         assertEquals(listOf("claude", "codex", "grok", "agy"), StartWork.installed(list))
+        // herdr-core can start goose and fx; classic herdr can't, so they're not offered there.
+        assertEquals(listOf("fx", "claude", "codex", "goose", "grok", "agy"), StartWork.installed(list, listOf("goose", "fx"), coreOnly = true))
+        assertEquals(listOf("claude", "codex", "grok", "agy"), StartWork.installed(list, listOf("goose", "fx"), coreOnly = false))
     }
 
     @Test

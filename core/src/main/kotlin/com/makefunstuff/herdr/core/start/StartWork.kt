@@ -55,7 +55,7 @@ object StartWork {
      */
     val STARTABLE = listOf(
         "pi", "claude", "codex", "gemini", "cursor", "devin", "agy", "cline", "omp", "mastracode", "opencode", "copilot",
-        "kimi", "kiro", "droid", "amp", "grok", "hermes", "kilo", "qodercli", "qwen", "letta", "maki", "muse", "fx",
+        "kimi", "kiro", "droid", "amp", "grok", "hermes", "kilo", "qodercli", "qwen", "letta", "maki", "muse", "goose", "fx",
     ).associateWith { if (it == "cursor") "cursor-agent" else it }
 
     /**
@@ -63,7 +63,7 @@ object StartWork {
      * herdr's `agent.start` takes only the kinds it has an integration for. They are not offered
      * where classic herdr answers, so a kind that would fail there is never shown.
      */
-    private val CORE_ONLY = setOf("fx")
+    private val CORE_ONLY = setOf("goose", "fx")
 
     private const val KIND_MARK = "@@herdr-kind "
 
@@ -84,7 +84,7 @@ object StartWork {
         stdout.lines().filter { it.startsWith(KIND_MARK) }.map { it.removePrefix(KIND_MARK).trim() }.filter { it in STARTABLE }
 
     /** The order the agents are offered in: the usual ones first, then the rest as herdr lists them. */
-    private val FIRST = listOf("fx", "claude", "codex", "pi", "omp", "opencode", "gemini", "copilot", "droid", "amp", "cursor")
+    private val FIRST = listOf("fx", "claude", "codex", "pi", "omp", "opencode", "goose", "gemini", "copilot", "droid", "amp", "cursor")
 
     /**
      * The agents installed on a machine, as `agent.start` names them, from herdr's integrations: the

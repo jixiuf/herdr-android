@@ -193,6 +193,18 @@ class HerdrCoreTest {
     }
 
     @Test
+    fun gooseIsReadFromItsArguments() {
+        fun g(address: String, argv: List<String>, cwd: String = "/home/demo/src/app") =
+            HcTerminal(address, cwd = cwd, createdMs = 1, foreground = com.makefunstuff.herdr.core.hc.HcForeground(name = "goose.exe", argv = argv, cwd = cwd))
+        assertEquals(AgentSessionRef("goose", "id", "s-1", "herdr-core"), HcMapping.sessionOf(g("t1", listOf("goose.exe", "--resume", "--session-id", "s-1"))))
+        assertEquals(AgentSessionRef("goose", "name", "build", "herdr-core"), HcMapping.sessionOf(g("t2", listOf("goose.exe", "-r", "--name", "build"))))
+        assertEquals(AgentSessionRef("goose", "latest", "/home/demo/src/app", "herdr-core"), HcMapping.sessionOf(g("t3", listOf("goose.exe", "--resume"))))
+        assertEquals(AgentSessionRef("goose", "cwd", "/home/demo/src/app", "herdr-core"), HcMapping.sessionOf(g("t4", listOf("goose.exe"))))
+        assertNull(HcMapping.sessionOf(g("t5", listOf("goose.exe", "--no-session"))))
+        assertNull(HcMapping.sessionOf(g("rohan/t6", listOf("goose.exe", "--resume"))))
+    }
+
+    @Test
     fun helpersSitWithTheirParentAndErrorsNeedTheHuman() {
         val parent = HcTerminal("t1", labels = mapOf("herdr.space" to "sp1", "herdr.tab" to "tb1", "where" to "app / main"), createdMs = 1)
         val helper = HcTerminal("t9", parent = "t1", createdMs = 2, reported = true, status = com.makefunstuff.herdr.core.hc.HcStatus("error", app = "codex"))

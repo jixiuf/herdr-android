@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
  *   `new_str`, `file_text`);
  * - pi's `edit` (`path`, `edits` of `oldText`/`newText`, or one `oldText`/`newText`) and `write`;
  *   omp's `edit` (`path`, `old_string`, `new_string`) and `write`;
+ * - goose's `edit` (`path`, `before`, `after`) and `write` (`path`, `content`);
  * - Codex's `apply_patch` envelope (`*** Begin Patch` … `*** End Patch`), sent as the call's text,
  *   in its arguments, or in a script or a command that runs it.
  *
@@ -26,8 +27,8 @@ import kotlinx.serialization.json.JsonObject
  */
 object EditCalls {
     private val PATH = listOf("file_path", "path", "notebook_path", "filePath", "file")
-    private val OLD = listOf("old_string", "oldText", "old_str", "old_text")
-    private val NEW = listOf("new_string", "newText", "new_str", "new_text")
+    private val OLD = listOf("old_string", "oldText", "old_str", "old_text", "before")
+    private val NEW = listOf("new_string", "newText", "new_str", "new_text", "after")
     private val WHOLE = listOf("content", "file_text", "new_source")
 
     /**

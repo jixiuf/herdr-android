@@ -56,7 +56,8 @@ object ChatSearch {
      */
     fun commands(query: String, chats: List<Chat>): List<String> {
         val q = words(query).maxByOrNull { it.length } ?: return emptyList()
-        val readable = chats.filter { Transcript.forAgent(it.session.agent) != null && it.session.value.isNotEmpty() }
+        // Goose keeps its conversations in a database, not a file: nothing to grep on the machine.
+        val readable = chats.filter { it.session.agent != Goose.AGENT && Transcript.forAgent(it.session.agent) != null && it.session.value.isNotEmpty() }
         if (query.trim().length < MIN_QUERY || readable.isEmpty()) return emptyList()
         val head = "sh -c ${quote(SCRIPT)} herdr-chat-search ${quote(q)}"
         val out = ArrayList<String>()

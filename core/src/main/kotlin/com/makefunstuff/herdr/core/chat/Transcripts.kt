@@ -86,6 +86,7 @@ abstract class Transcript {
             "codex" -> CodexTranscript()
             "pi", "omp" -> PiTranscript()
             "qwen" -> QwenTranscript()
+            "goose" -> GooseTranscript()
             else -> null
         }
 

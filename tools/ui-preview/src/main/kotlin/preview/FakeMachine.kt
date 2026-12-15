@@ -54,6 +54,8 @@ class FakeMachine(
     var screens: Map<String, String> = emptyMap(),
     /** Agent session id → transcript (JSON lines). */
     var transcripts: Map<String, String> = emptyMap(),
+    /** Goose sessions read from its SQLite database, by the value asked (a session id, name or folder): row JSON lines. */
+    var goose: Map<String, String> = emptyMap(),
     /** Agent sessions as the activity timeline reads them (with their times), by the path or id asked for; else [transcripts]. */
     var activity: Map<String, String> = emptyMap(),
     /** Shepherdr 3's service there (reached with curl), or null where it doesn't run. */
@@ -189,6 +191,12 @@ class FakeMachine(
         later.getOrPut(session) { java.util.concurrent.LinkedBlockingQueue() }.put(lines.trimEnd() + "\n")
     }
 
+    /** Goose writes [lines] (row JSON) to the session [value] is found by: a chat following it reads them as they come. */
+    fun appendGoose(value: String, lines: String) {
+        goose = goose + (value to (goose[value].orEmpty().trimEnd() + "\n" + lines.trimEnd() + "\n"))
+        later.getOrPut("goose:$value") { java.util.concurrent.LinkedBlockingQueue() }.put(lines.trimEnd() + "\n")
+    }
+
     fun start(command: String): RemoteProcess {
         val w = Shell.words(command)
         // `herdr-core connect` on the socket the probe found (HcDetection.connectCommand).
@@ -201,6 +209,24 @@ class FakeMachine(
         // A task's browser through the relay (CurlTransport.browser), where Shepherdr runs.
         if (DemoBrowser.isRelay(command)) shepherdr?.let { sh -> return stream { input, out -> DemoBrowser.relay(DemoBrowser.taskOf(command) in sh.browsers, input, out) } }
         return when {
+            // Goose's SQLite reader (Goose.READ): `herdr-goose <kind> <value>`, rows after an @@rows header.
+            "herdr-goose" in w -> {
+                val value = w.getOrNull(w.indexOf("herdr-goose") + 2).orEmpty()
+                val text = goose[value] ?: goose["*"]
+                stream { _, out ->
+                    if (text == null) out.println("@@missing") else {
+                        out.println("@@rows 0 /home/demo/.local/share/goose/sessions/sessions.db")
+                        out.print(text.trimEnd() + "\n")
+                        out.flush()
+                        val queue = later.getOrPut("goose:$value") { java.util.concurrent.LinkedBlockingQueue() }
+                        while (true) {
+                            out.print(queue.take())
+                            out.flush()
+                        }
+                    }
+                    out.flush()
+                }
+            }
             "@@missing" in command -> stream { _, out ->
                 // TranscriptFollower: kind, value, agent, bytes after "follow".
                 val args = w.drop(w.indexOf("follow") + 1)

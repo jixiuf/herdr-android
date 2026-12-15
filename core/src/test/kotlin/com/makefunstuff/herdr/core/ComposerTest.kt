@@ -180,6 +180,8 @@ class AgentCommandsTest {
     fun builtinsPerAgent() {
         assertTrue(AgentCommands.builtins("claude").any { it.name == "compact" && it.source == AgentCommand.Source.Builtin })
         assertTrue(AgentCommands.builtins("codex").any { it.name == "diff" })
+        assertTrue(AgentCommands.builtins("goose").any { it.name == "prompt" && it.source == AgentCommand.Source.Builtin })
+        assertTrue(AgentCommands.builtins("goose").any { it.name == "skills" })
         assertTrue(AgentCommands.builtins("gemini").isEmpty())
         assertFalse(AgentCommands.knows("gemini"))
     }
@@ -241,6 +243,23 @@ class AgentCommandsTest {
             assertEquals(AgentCommand.Source.Project, all.single { it.name == "ship" }.source)
             assertEquals("Look at the screens", all.single { it.name == "screen-previews" }.description)
             assertEquals(all.map { it.name }.sorted(), all.map { it.name })
+        } finally {
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun listsGoosesSkillsFromHomeAndProject() {
+        val home = Files.createTempDirectory("home").toFile()
+        val project = File(home, "proj").apply { mkdirs() }
+        File(home, ".agents/skills/review/SKILL.md").apply { parentFile.mkdirs(); writeText("---\nname: review\ndescription: Review a change\n---\n") }
+        File(project, ".agents/skills/deploy/SKILL.md").apply { parentFile.mkdirs(); writeText("---\nname: deploy\ndescription: Ship a build\n---\n") }
+        try {
+            val all = runBlocking { AgentCommands.Client { c, _ -> sh(c, home) }.commands("goose", project.path) }
+            assertTrue(all.any { it.name == "prompt" })
+            assertEquals("Review a change", all.single { it.name == "review" }.description)
+            assertEquals(AgentCommand.Source.Skill, all.single { it.name == "review" }.source)
+            assertEquals("Ship a build", all.single { it.name == "deploy" }.description)
         } finally {
             home.deleteRecursively()
         }

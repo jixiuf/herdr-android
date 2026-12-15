@@ -1,0 +1,15 @@
+  Tool approval request
+    {
+      "tool_name": "shell",
+      "arguments": {
+        "command": "npm run db:migrate",
+        "timeout_secs": 60
+      }
+    }
+
+◆  Goose would like to call the above tool, do you allow?
+│  ● Allow (Allow the tool call once)
+│  ○ Always Allow
+│  ○ Deny
+│  ○ Cancel
+└

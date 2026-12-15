@@ -50,7 +50,7 @@ The **+** offers **New task**, the **Assistant** and **Start an agent**.
 
 ## Agent chats
 
-Tap an agent to open its chat. It shows the agent's own transcript (Claude Code, Codex, pi or omp), not its terminal.
+Tap an agent to open its chat. It shows the agent's own transcript (Claude Code, Codex, pi, omp or goose), not its terminal. Goose keeps its conversation in a SQLite database rather than a file per session; the app reads it there (through `sqlite3`, or Python when `sqlite3` isn't installed).
 
 **Reading**
 
@@ -133,7 +133,7 @@ Any pane opens as a live terminal, sized to the phone.
 
 The search icon on Tasks, the drawer or a machine opens one search (**Ctrl+K** on a keyboard). It finds agents, tasks, machines, workspaces and words in recent chats. Chips filter to **Needs you**, **Working** or **Done**.
 
-Words in chats are searched on the machines, in each agent's transcript, once you type three letters. Below the results, **New task about "…"** starts work on your words, and **Open a terminal in …** opens a shell in the workspace found.
+Words in chats are searched on the machines, in each agent's transcript, once you type three letters. Goose's conversations are left out: the search reads transcript files, and goose keeps its sessions in a SQLite database. Below the results, **New task about "…"** starts work on your words, and **Open a terminal in …** opens a shell in the workspace found.
 
 ## Code, pull requests, browser and docs
 

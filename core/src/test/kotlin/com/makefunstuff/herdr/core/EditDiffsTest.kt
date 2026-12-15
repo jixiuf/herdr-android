@@ -169,6 +169,15 @@ class EditDiffsTest {
     }
 
     @Test
+    fun gooseEditUsesBeforeAndAfter() {
+        fun of(name: String, json: String) = EditCalls.of(name, TranscriptJson.parseToJsonElement(json).jsonObject)
+        val edit = of("developer__edit", """{"path":"/repo/a.kt","before":"val a = 1","after":"val a = 2\nval b = 3"}""")!!.single()
+        assertEquals("/repo/a.kt", edit.path)
+        assertEquals(listOf("-val a = 1", "+val a = 2", "+val b = 3"), lines(edit))
+        assertTrue(EditCalls.isEdit("developer__edit"))
+    }
+
+    @Test
     fun aLongReplacementSaysWhatItLeftOut() {
         val old = (1..400).joinToString("\n") { "line $it" }
         val f = Diffs.replaced("a.txt", old, "gone")!!

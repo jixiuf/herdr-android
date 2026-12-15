@@ -7,6 +7,7 @@ import com.makefunstuff.herdr.core.api.PaneInfo
 import com.makefunstuff.herdr.core.api.SessionSnapshot
 import com.makefunstuff.herdr.core.api.TabInfo
 import com.makefunstuff.herdr.core.api.WorkspaceInfo
+import com.makefunstuff.herdr.core.chat.Goose
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -148,7 +149,7 @@ object HcMapping {
                 else -> app.removeSuffix("-cli")
             }
         }
-        val program = (t.foreground?.name ?: t.argv.firstOrNull()?.substringAfterLast('/')).orEmpty()
+        val program = (t.foreground?.name ?: t.argv.firstOrNull()?.substringAfterLast('/')).orEmpty().removeSuffix(".exe")
         return program.takeIf { it in KNOWN }
     }
 
@@ -157,11 +158,20 @@ object HcMapping {
      * agent's process on the machine ([AgentSessionRef] kind `pid`). Only for the agents whose
      * transcripts the app reads that way, and not on a machine this core added (`rohan/t7`): the
      * process runs there, not on the machine the app reaches.
+     *
+     * Goose keeps its sessions in a SQLite database: its arguments say which session a terminal
+     * resumes (or its folder, for a new one), so [Goose.sessionOf] reads them instead of its process.
      */
     fun sessionOf(t: HcTerminal): AgentSessionRef? {
-        val agent = agentName(t)?.takeIf { it in BY_PID } ?: return null
-        val pid = t.foreground?.pid?.takeIf { it > 0 } ?: return null
+        val agent = agentName(t) ?: return null
         if ('/' in t.address) return null
+        if (agent == Goose.AGENT) {
+            val argv = t.foreground?.argv?.takeIf { it.isNotEmpty() } ?: t.argv
+            val cwd = t.foreground?.cwd?.takeIf { it.isNotBlank() } ?: t.cwd
+            return Goose.sessionOf(argv, cwd)
+        }
+        if (agent !in BY_PID) return null
+        val pid = t.foreground?.pid?.takeIf { it > 0 } ?: return null
         return AgentSessionRef(agent = agent, kind = "pid", value = pid.toString(), source = "herdr-core")
     }
 

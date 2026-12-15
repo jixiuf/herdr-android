@@ -10,8 +10,8 @@ import kotlinx.serialization.json.JsonObject
 
 /** Which kind of step a harness's tool is, by its name (and, for a shell, by what it runs). */
 object Tools {
-    private val READ = setOf("read", "notebookread", "view", "cat", "view_image", "viewimage", "read_file", "readfile", "open")
-    private val SEARCH = setOf("grep", "glob", "ls", "find", "search", "list", "list_files", "listfiles", "rg", "file_search", "codebase_search")
+    private val READ = setOf("read", "notebookread", "view", "cat", "view_image", "viewimage", "read_file", "readfile", "open", "read_image")
+    private val SEARCH = setOf("grep", "glob", "ls", "find", "search", "list", "list_files", "listfiles", "rg", "file_search", "codebase_search", "tree")
     private val EDIT = setOf(
         "edit", "multiedit", "write", "notebookedit", "apply_patch", "applypatch", "str_replace", "str_replace_editor", "create", "write_file", "edit_file",
         "patch", "replace", "str_replace_based_edit_tool",

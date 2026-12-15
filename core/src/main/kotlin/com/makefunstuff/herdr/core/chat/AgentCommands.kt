@@ -26,6 +26,7 @@ object AgentCommands {
             "settings", "model", "thinking", "scoped-models", "login", "logout", "new", "resume", "name", "session", "fork",
             "clone", "compact", "import", "copy", "export", "share", "reload", "hotkeys", "changelog", "quit",
         ),
+        "goose" to listOf("prompts", "prompt", "compact", "clear", "skills", "doctor", "goal", "grind", "status"),
     )
 
     private val DESCRIPTIONS = mapOf(
@@ -43,6 +44,8 @@ object AgentCommands {
         "fork" to "Fork from an earlier message", "clone" to "Copy the session from here", "import" to "Resume a session from a file",
         "copy" to "Copy its last answer", "export" to "Export the session", "share" to "Share the session as a gist",
         "reload" to "Reload keys, extensions and skills", "hotkeys" to "Show the keyboard shortcuts", "changelog" to "Show what changed",
+        "prompts" to "List available prompts", "prompt" to "Run a saved prompt", "skills" to "List installed skills",
+        "goal" to "Set a goal it must satisfy before finishing", "grind" to "Set a goal it pursues until max_turns",
     )
 
     /** The agent kinds whose commands are known. */
@@ -80,6 +83,7 @@ object AgentCommands {
             "codex) list user prompt \"\$HOME/.codex/prompts\" 1;; " +
             "pi|omp) list user command \"\${PI_CODING_AGENT_DIR:-\$HOME/.pi/agent}/prompts\" 1; list skill skill \"\${PI_CODING_AGENT_DIR:-\$HOME/.pi/agent}/skills\"; " +
             "list skill skill \"\$HOME/.agents/skills\";; " +
+            "goose) list skill skill \"\$HOME/.agents/skills\"; [ -n \"\$c\" ] && list skill skill \"\$c/.agents/skills\";; " +
             "esac; exit 0",
     ) + " herdr-agent-commands " + quote(agent) + " " + quote(cwd)
 

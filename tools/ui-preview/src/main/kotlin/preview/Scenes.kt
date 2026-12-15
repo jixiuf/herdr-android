@@ -335,6 +335,9 @@ fun scenes(): List<Scene> = listOf(
     Scene("machine-desktop", route = Routes.machine(DEVBOX), heightDp = 1300, setup = { desktopApp() }),
     Scene("machine-desktop-only", route = Routes.machine(Demo.MINI), setup = { desktopApp() }),
     Scene("chat-desktop", route = Routes.agent(DEVBOX, DemoCore.CLAUDE), setup = { desktopApp() }),
+    // Goose, whose conversation lives in its SQLite database: its chat, and its tool approval (cliclack's menu).
+    Scene("chat-goose", route = Routes.agent(DEVBOX, DemoCore.GOOSE), setup = { desktopApp(goose = true) }),
+    Scene("chat-goose-permission", route = Routes.agent(DEVBOX, DemoCore.GOOSE), setup = { desktopApp(goose = true, gooseBlocked = true) }),
     Scene("terminal-desktop", route = Routes.terminal(DEVBOX, DemoCore.SHELL), setup = { desktopApp() }),
     // Its history is the phone's own (filled from terminal.read), found in as classic herdr's scrollback is: the match marked and scrolled to.
     Scene("terminal-desktop-find", route = Routes.terminal(DEVBOX, DemoCore.SHELL), setup = { desktopApp() }, actions = { tapLabel("Find"); type("failed"); repeat(4) { tapLabel("Older") } }),

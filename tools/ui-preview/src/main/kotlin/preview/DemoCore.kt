@@ -10,6 +10,7 @@ object DemoCore {
     const val CLAUDE = "hc:t1"
     const val SHELL = "hc:t2"
     const val CODEX = "hc:t3"
+    const val GOOSE = "hc:t6"
 
     private const val MIN = 60_000L
     private const val HOME = "/home/demo"
@@ -19,8 +20,8 @@ object DemoCore {
 
     private val PROMPT = "\u001b[1;32mdemo@devbox\u001b[0m:\u001b[1;34m~/src/herdr-android\u001b[0m$ "
 
-    /** devbox's desktop app: herdr-android (review: Claude and a shell; docs: Codex), notes (pi), and a dev server `hc run` started. */
-    fun devbox() = FakeCore(
+    /** devbox's desktop app: herdr-android (review: Claude and a shell; docs: Codex; goose), notes (pi), and a dev server `hc run` started. */
+    fun devbox(goose: Boolean = false, gooseBlocked: Boolean = false) = FakeCore(
         terminals = listOf(
             FakeCore.terminal(
                 "t1", listOf("claude"), "$HOME/src/herdr-android", NOW - 50 * MIN, space = "sp1" to "herdr-android", tab = "tb1" to "review",
@@ -37,14 +38,21 @@ object DemoCore {
                 status = status("done", "pi", msg = "Summed up this week's notes"), statusMs = NOW - 6 * MIN, turn = 2,
             ),
             FakeCore.terminal("t5", listOf("npm", "run", "dev"), "$HOME/src/website", NOW - 10 * MIN, name = "website-dev", foreground = "node"),
-        ),
+        ) + if (goose) listOf(
+            FakeCore.terminal(
+                "t6", listOf("goose"), "$HOME/src/herdr-android", NOW - 8 * MIN, space = "sp1" to "herdr-android", tab = "tb4" to "goose",
+                status = if (gooseBlocked) status("blocked", "goose", kind = "permission", msg = "Run npm run db:migrate?")
+                else status("working", "goose", title = "Speed up /jobs"),
+                statusMs = NOW - (if (gooseBlocked) 1 else 3) * MIN, title = "Speed up /jobs", turn = 2,
+            ),
+        ) else emptyList(),
         screens = mapOf(
             "t1" to Demo.resource("screen-claude-api.txt"),
             "t2" to PROMPT + "git status --short\n M app/src/main/kotlin/demo/herdr/data/Jobs.kt\n?? migrations/0042_jobs_created_at.sql\n" + PROMPT,
             "t3" to Demo.resource("screen-codex.txt"),
             "t4" to "Summed up this week's notes in notes/2026-w42.md.\n",
             "t5" to "\u001b[32m  VITE v6.2.0\u001b[0m  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n",
-        ),
+        ) + if (goose) mapOf("t6" to Demo.resource(if (gooseBlocked) "screen-goose-permission.txt" else "screen-goose.txt")) else emptyMap(),
         // The shell's history above its screen: a test run with one failure, then the fix's commit.
         histories = mapOf("t2" to shellHistory()),
         name = "devbox",
@@ -184,10 +192,11 @@ fun SceneData.shepherdr3Terminals() {
 }
 
 /** devbox runs the desktop app's herdr-core next to classic herdr; mac-mini runs only the desktop app. */
-fun SceneData.desktopApp() {
-    host(Demo.DEVBOX).core = DemoCore.devbox()
+fun SceneData.desktopApp(goose: Boolean = false, gooseBlocked: Boolean = false) {
+    host(Demo.DEVBOX).core = DemoCore.devbox(goose, gooseBlocked)
     // The docs tab's Codex has its transcript; the review tab's Claude hasn't written one the app finds, so its chat is its screen.
     host(Demo.DEVBOX).transcripts += "4303" to Demo.resource("codex-readme.jsonl")
+    if (goose) host(Demo.DEVBOX).goose += "/home/demo/src/herdr-android" to Demo.resource("goose-app.jsonl")
     host(Demo.MINI).apply {
         refuse = null
         classic = false

@@ -139,14 +139,28 @@ data class BlockedPrompt(
         private val HINT_KEY = Regex("^(?:press\\s+)?(esc|escape|⎋|tab|⇥|shift\\+tab|⇧\\s?tab|ctrl\\+[a-z])\\s+(?:to\\s+)?([a-z][a-z ]*[a-z])$", RegexOption.IGNORE_CASE)
         private val CURSOR = Regex("^(\\s*)[❯›▶►➤→>]\\s+(\\S.*)$")
         private val NUMBERED = Regex("^(\\d{1,2})[.)]\\s+(.+)$")
+        /** Goose's terminal elicitation draws its menu with `| ` bars (`| › Yes`, `|   No`). */
+        private val PIPE_CURSOR = Regex("^\\s*\\|\\s+[›❯▶►➤→>]\\s+\\S")
+        private val PIPE_LINE = Regex("^(\\s*)\\| ?")
+        private val PIPE_PROMPT = Regex("^\\s*\\|\\s(?![\\s›❯▶►➤→>])(\\S.*)$")
+        /** cliclack's select list (goose's tool approval and confirm prompts). */
+        private val CLICLACK_HEADER = Regex("^\\s*◆\\s+(\\S.*)$")
+        private val CLICLACK_ITEM = Regex("^\\s*(?:[│┃]\\s+)?([●○])\\s+(\\S.*)$")
+        private val CLICLACK_FOOTER = Regex("^\\s*└")
+        private val HINT_TAIL = Regex("^(.*\\S)\\s+\\(([^()]*)\\)$")
         private val HARD_RULE = Regex("^[─━═▔▁]{6,}$")
         private val SOFT_RULE = Regex("^[╌┄┈╍┅┉\\-–—·.]{6,}$")
         private val BOX_EDGE = Regex("^[╭╮╰╯│┃]")
 
         /** Parses the bottom of a blocked agent's screen; null when no menu is visible. */
         fun parse(screen: String): BlockedPrompt? {
-            val lines = screen.lines().map(::unbox)
+            val raw = screen.lines()
+            val piped = raw.any { PIPE_CURSOR.containsMatchIn(it) }
+            val pipePrompts = if (piped) raw.mapNotNull { PIPE_PROMPT.matchEntire(it)?.groupValues?.get(1)?.trim() } else emptyList()
+            val pipeQuestion = pipePrompts.joinToString(" ").ifEmpty { null }
+            val lines = raw.map { if (piped) PIPE_LINE.replace(it) { m -> m.groupValues[1] + "  " } else it }.map(::unbox)
             claudeQuestion(lines)?.let { return it }
+            cliclackSelect(lines)?.let { return it }
             val width = lines.maxOfOrNull { it.length } ?: return null
             val cursorAt = lines.indices.lastOrNull { CURSOR.matches(lines[it]) } ?: return null
             val match = CURSOR.matchEntire(lines[cursorAt])!!
@@ -201,13 +215,61 @@ data class BlockedPrompt(
             }
 
             val above = context(lines, start, width).filterNot { CLAUDE_TABS.containsMatchIn(it) }
-            val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
+            val questionAt = pipeQuestion?.let { q -> above.indexOfLast { it == q || q.startsWith(it) }.takeIf { it >= 0 } }
+                ?: above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
                 ?: above.indexOfLast { it.contains("? ") }.takeIf { it >= 0 }
                 ?: 0
             val question = above.getOrNull(questionAt) ?: "The agent needs your answer"
             val details = above.filterIndexed { i, _ -> i != questionAt }
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
-            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi)
+            val prompt = BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi)
+            return if (pipeQuestion != null) {
+                prompt.copy(question = pipeQuestion, details = details.filterNot { it in pipePrompts })
+            } else {
+                prompt
+            }
+        }
+
+        /**
+         * cliclack's select list, which goose uses for tool approval (`◆  Goose would like to call the
+         * above tool, do you allow?`, `│  ● Allow (Allow the tool call once)`, `│  ○ Always Allow`, …,
+         * `└`). The radio mark says which option is selected; the selected row's trailing parenthetical
+         * is its hint (what the choice does).
+         */
+        private fun cliclackSelect(lines: List<String>): BlockedPrompt? {
+            val headerAt = lines.indices.lastOrNull { CLICLACK_HEADER.matches(lines[it]) } ?: return null
+            val question = CLICLACK_HEADER.matchEntire(lines[headerAt])!!.groupValues[1].trim()
+            val options = mutableListOf<PromptOption>()
+            var selected = -1
+            for (i in headerAt + 1 until lines.size) {
+                val line = lines[i]
+                if (CLICLACK_FOOTER.matches(line)) break
+                val m = CLICLACK_ITEM.matchEntire(line)
+                if (m == null) {
+                    if (options.isNotEmpty()) break
+                    if (line.isNotBlank()) return null
+                    continue
+                }
+                var label = m.groupValues[2].trim()
+                var hint: String? = null
+                if (m.groupValues[1] == "●") {
+                    HINT_TAIL.matchEntire(label)?.let { h ->
+                        label = h.groupValues[1].trim()
+                        hint = h.groupValues[2].trim().ifEmpty { null }
+                    }
+                    selected = options.size
+                }
+                options += PromptOption(label, description = hint, row = options.size)
+            }
+            if (options.isEmpty() || selected < 0) return null
+            val width = lines.maxOfOrNull { it.length } ?: 0
+            var details = context(lines, headerAt, width)
+            val marker = details.indexOfLast { it == "Tool approval request" }
+            if (marker >= 0) {
+                val notice = details.subList(0, marker).indexOfLast { it == "Provider-provided approval notice" }
+                details = details.drop(if (notice >= 0) notice else marker)
+            }
+            return BlockedPrompt(question, details, options, selected, hint = null)
         }
 
         /**

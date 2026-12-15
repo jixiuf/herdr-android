@@ -110,7 +110,8 @@ object TranscriptFollower {
     """.trimIndent()
 
     fun command(ref: AgentSessionRef, bytes: Int = TAIL_BYTES): String =
-        "sh -c ${HerdrCommands.quote(SCRIPT)} follow " +
+        if (ref.agent == Goose.AGENT) Goose.command(ref, bytes)
+        else "sh -c ${HerdrCommands.quote(SCRIPT)} follow " +
             listOf(ref.kind, ref.value, ref.agent, bytes.toString()).joinToString(" ") { HerdrCommands.quote(it) }
 
     sealed interface Result {
@@ -145,9 +146,15 @@ object TranscriptFollower {
             val reader = process.input.bufferedReader(Charsets.UTF_8)
             val header = withContext(Dispatchers.IO) { reader.readLine() } ?: throw IOException("transcript stream closed")
             if (header.startsWith(MISSING)) return@coroutineScope Result.Missing
-            val size = header.removePrefix(FILE).substringBefore(' ').toLongOrNull() ?: 0
-            val truncated = size > TAIL_BYTES
-            val job = launch(Dispatchers.IO) { pump(reader, transcript, truncated, onUpdate) }
+            val rows = header.startsWith(Goose.ROWS)
+            val truncated = if (rows) {
+                header.removePrefix(Goose.ROWS).substringBefore(' ').trim() == "1"
+            } else {
+                val size = header.removePrefix(FILE).substringBefore(' ').toLongOrNull() ?: 0
+                size > TAIL_BYTES
+            }
+            // Rows are whole JSON lines, so a cut start drops nothing.
+            val job = launch(Dispatchers.IO) { pump(reader, transcript, truncated, onUpdate, cutLine = truncated && !rows) }
             job.join()
             Result.Ended
         } finally {
@@ -157,9 +164,9 @@ object TranscriptFollower {
         }
     }
 
-    private fun pump(reader: BufferedReader, transcript: Transcript, truncated: Boolean, onUpdate: (Boolean) -> Unit) {
+    private fun pump(reader: BufferedReader, transcript: Transcript, truncated: Boolean, onUpdate: (Boolean) -> Unit, cutLine: Boolean) {
         // tail -c starts mid-line when it cut the file; that first piece is not JSON.
-        var skipFirst = truncated
+        var skipFirst = cutLine
         var published = transcript.revision
         onUpdate(truncated)
         while (true) {
